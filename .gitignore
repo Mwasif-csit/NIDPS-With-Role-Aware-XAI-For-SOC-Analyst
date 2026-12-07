@@ -11,7 +11,8 @@ __pycache__/
 apex_ids2026_hc_subset/
 nidps_pipeline/data/
 
-# Ignore all PDFs except Master Report and Codebase Defense Guide
+# Ignore all PDFs except Master Report, Codebase Defense Guide, and Dataset Analysis Report
 *.pdf
 !nidps_pipeline/reports/NIDPS_FYP_Master_Report.pdf
 !nidps_pipeline/reports/NIDPS_FYP_Codebase_Defense_Guide.pdf
+!APEX_IDS2026_Dataset_Analysis_Report.pdf
