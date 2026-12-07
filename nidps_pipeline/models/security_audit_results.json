@@ -1,0 +1,64 @@
+{
+  "audit_seconds": 67.32,
+  "unseen_signature_generalization": {
+    "model_1a_binary": {
+      "unseen_signature_rows": 582943,
+      "unseen_represented_flows": 661217,
+      "accuracy": 0.994176,
+      "f1": 0.953093,
+      "recall": 0.952432
+    },
+    "model_1b_4class": {
+      "unseen_signature_rows": 444828,
+      "unseen_represented_flows": 4623782,
+      "accuracy": 0.984752,
+      "macro_f1": 0.89479
+    }
+  },
+  "adversarial_jitter_robustness": {
+    "sample_rows": 50000,
+    "jitter_pct": 15,
+    "prediction_stability": 0.98928,
+    "noisy_accuracy": 0.987238
+  },
+  "isoforest_unsupervised_per_class_recall": {
+    "unseen_signature_roc_auc": 0.982244,
+    "f1_threshold": 0.704277,
+    "p995_threshold": 0.799815077022623,
+    "per_class": {
+      "reconnaissance": {
+        "support": 4677914,
+        "recall_at_f1_threshold": 0.99333,
+        "recall_at_p995_threshold": 0.735049
+      },
+      "brute-force": {
+        "support": 77231,
+        "recall_at_f1_threshold": 0.96144,
+        "recall_at_p995_threshold": 0.536443
+      },
+      "web-attack": {
+        "support": 140969,
+        "recall_at_f1_threshold": 0.938951,
+        "recall_at_p995_threshold": 0.536678
+      },
+      "service-probe": {
+        "support": 58483,
+        "recall_at_f1_threshold": 0.998854,
+        "recall_at_p995_threshold": 0.267975
+      },
+      "lateral-movement": {
+        "support": 389,
+        "recall_at_f1_threshold": 1.0,
+        "recall_at_p995_threshold": 0.339332
+      }
+    }
+  },
+  "streaming_window_verification": {
+    "port_scan_burst_last_verdict": "KNOWN_ATTACK",
+    "port_scan_burst_last_class": "reconnaissance",
+    "port_scan_diversity_ratio_60s": 1.0,
+    "brute_force_burst_last_verdict": "KNOWN_ATTACK",
+    "brute_force_burst_last_class": "brute-force",
+    "brute_force_same_dport_flows_60s": 21
+  }
+}

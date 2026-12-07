@@ -1,0 +1,17 @@
+# Virtual environments & Python caches
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Large datasets & archives (exceed GitHub 100 MB limit)
+*.rar
+*.zip
+*.parquet
+apex_ids2026_hc_subset/
+nidps_pipeline/data/
+
+# Ignore all PDFs except Master Report and Codebase Defense Guide
+*.pdf
+!nidps_pipeline/reports/NIDPS_FYP_Master_Report.pdf
+!nidps_pipeline/reports/NIDPS_FYP_Codebase_Defense_Guide.pdf
