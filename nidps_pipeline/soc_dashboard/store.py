@@ -1,9 +1,12 @@
 """Thread-safe SQLite (WAL) SIEM Store for Layer 6."""
 from __future__ import annotations
 
-import json
 import hashlib
+import ipaddress
+import json
 import os
+import re
+import shlex
 import sqlite3
 import threading
 import time
@@ -376,6 +379,73 @@ class SIEMStore:
             )
             self._conn.commit()
 
+    def save_decisions_batch(self, decisions: List[Dict[str, Any]]) -> None:
+        if not decisions:
+            return
+        self.prune_expired_logs()
+        now = time.time()
+        rows = [
+            (
+                d.get("decision_id"),
+                d.get("flow_id"),
+                d.get("timestamp"),
+                d.get("src_ip"),
+                d.get("dst_ip"),
+                d.get("src_port"),
+                d.get("dst_port"),
+                d.get("proto"),
+                d.get("final_verdict"),
+                d.get("severity"),
+                float(d.get("risk_score", 0.0) or 0.0),
+                d.get("canonical_attack_class"),
+                d.get("recommended_action"),
+                1 if d.get("conflict_resolved") else 0,
+                int(d.get("occurrence_count", 1) or 1),
+                float(d.get("fusion_ms", 0.0) or 0.0),
+                json.dumps(d, default=str),
+                now,
+            )
+            for d in decisions
+        ]
+        with self._lock:
+            self._conn.executemany(
+                """
+                INSERT OR REPLACE INTO decisions (
+                    decision_id, flow_id, timestamp, src_ip, dst_ip, src_port, dst_port,
+                    proto, final_verdict, severity, risk_score, canonical_attack_class,
+                    recommended_action, conflict_resolved, occurrence_count, fusion_ms,
+                    payload_json, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                rows,
+            )
+            self._conn.commit()
+
+    def save_xai_bundles_batch(self, bundles: List[Dict[str, Any]]) -> None:
+        if not bundles:
+            return
+        now = time.time()
+        rows = [
+            (
+                b.get("decision_id"),
+                b.get("flow_id"),
+                float(b.get("xai_ms", 0.0) or 0.0),
+                json.dumps(b, default=str),
+                now,
+            )
+            for b in bundles
+        ]
+        with self._lock:
+            self._conn.executemany(
+                """
+                INSERT OR REPLACE INTO xai_bundles (
+                    decision_id, flow_id, xai_ms, bundle_json, created_at
+                ) VALUES (?, ?, ?, ?, ?)
+                """,
+                rows,
+            )
+            self._conn.commit()
+
     def save_xai_bundle(self, bundle: Dict[str, Any]) -> None:
         now = time.time()
         with self._lock:
@@ -400,6 +470,7 @@ class SIEMStore:
         limit: int = 100,
         severity: Optional[str] = None,
         verdict: Optional[str] = None,
+        proto: Optional[str] = None,
         search: Optional[str] = None,
         threats_only: bool = False,
     ) -> List[Dict[str, Any]]:
@@ -413,6 +484,9 @@ class SIEMStore:
         if verdict:
             clauses.append("UPPER(final_verdict) = UPPER(?)")
             params.append(verdict.strip())
+        if proto:
+            clauses.append("UPPER(proto) = UPPER(?)")
+            params.append(proto.strip())
         if search:
             like = f"%{search.strip()}%"
             clauses.append(
@@ -582,14 +656,80 @@ class SIEMStore:
                         e.details_json
                     FROM event_logs e
                 )
-                SELECT log_id, created_at, category, level, source, event_type, flow_id, message
+                SELECT log_id, created_at, category, level, source, event_type, flow_id, message, details_json
                 FROM all_logs {where_sql}
                 ORDER BY created_at DESC, log_id DESC
                 LIMIT ? OFFSET ?
                 """,
                 filter_params + [max(1, min(200, int(limit))), max(0, int(offset))],
             ).fetchall()
-        return [dict(row) for row in rows], total
+
+            flow_ids = []
+            for row in rows:
+                if row["category"] == "network" and row["flow_id"] is not None:
+                    try:
+                        flow_ids.append(int(row["flow_id"]))
+                    except (TypeError, ValueError):
+                        pass
+            ai_by_flow: Dict[int, Tuple[str, str]] = {}
+            if flow_ids:
+                unique_fids = list(dict.fromkeys(flow_ids))
+                placeholders = ",".join("?" for _ in unique_fids)
+                d_rows = self._conn.execute(
+                    f"SELECT flow_id, final_verdict, canonical_attack_class FROM decisions WHERE flow_id IN ({placeholders})",
+                    unique_fids,
+                ).fetchall()
+                for dr in d_rows:
+                    if dr["flow_id"] is not None:
+                        ai_by_flow[int(dr["flow_id"])] = (
+                            str(dr["final_verdict"] or ""),
+                            str(dr["canonical_attack_class"] or ""),
+                        )
+
+        results: List[Dict[str, Any]] = []
+        for row in rows:
+            item: Dict[str, Any] = {
+                "log_id": row["log_id"],
+                "created_at": row["created_at"],
+                "category": row["category"],
+                "level": row["level"],
+                "source": row["source"],
+                "event_type": row["event_type"],
+                "flow_id": row["flow_id"],
+                "message": row["message"],
+            }
+            if row["category"] == "network":
+                try:
+                    det = json.loads(row["details_json"] or "{}")
+                except json.JSONDecodeError:
+                    det = {}
+                if not isinstance(det, dict):
+                    det = {}
+                flow_obj = det.get("flow") if isinstance(det.get("flow"), dict) else {}
+                alert_obj = det.get("alert") if isinstance(det.get("alert"), dict) else {}
+                pkts = int(flow_obj.get("pkts_toserver", 0) or 0) + int(flow_obj.get("pkts_toclient", 0) or 0)
+                total_bytes = int(flow_obj.get("bytes_toserver", 0) or 0) + int(flow_obj.get("bytes_toclient", 0) or 0)
+                fid_int = None
+                if row["flow_id"] is not None:
+                    try:
+                        fid_int = int(row["flow_id"])
+                    except (TypeError, ValueError):
+                        fid_int = None
+                ai_pair = ai_by_flow.get(fid_int, ("", "")) if fid_int is not None else ("", "")
+                item.update({
+                    "proto": det.get("proto") or "—",
+                    "src_ip": det.get("src_ip") or "—",
+                    "src_port": det.get("src_port"),
+                    "dst_ip": det.get("dest_ip") or det.get("dst_ip") or "—",
+                    "dst_port": det.get("dest_port") or det.get("dst_port"),
+                    "pkts": pkts,
+                    "bytes": total_bytes,
+                    "ml_verdict": ai_pair[0],
+                    "ml_class": ai_pair[1],
+                    "signature": alert_obj.get("signature") or "",
+                })
+            results.append(item)
+        return results, total
 
     def get_log_detail(self, log_id: str) -> Optional[Dict[str, Any]]:
         prefix, separator, identifier = log_id.partition(":")
@@ -773,9 +913,10 @@ class SIEMStore:
             ).fetchall()
         return [dict(r) for r in rows]
 
-    def summary_kpis(self) -> Dict[str, Any]:
+    def summary_kpis(self, since_seconds: Optional[int] = None) -> Dict[str, Any]:
         now = time.time()
-        since_24h = now - 24 * 60 * 60
+        window_sec = int(since_seconds) if since_seconds is not None else 24 * 60 * 60
+        since_24h = now - window_sec
         with self._lock:
             total = self._conn.execute("SELECT COUNT(*) FROM decisions").fetchone()[0]
             non_benign = self._conn.execute(
@@ -798,7 +939,9 @@ class SIEMStore:
                 (now,),
             ).fetchone()[0]
             feedback_cnt = self._conn.execute("SELECT COUNT(*) FROM analyst_feedback").fetchone()[0]
-            avg_fusion = self._conn.execute("SELECT COALESCE(AVG(fusion_ms), 0.0) FROM decisions").fetchone()[0]
+            avg_fusion = self._conn.execute(
+                "SELECT COALESCE(AVG(CASE WHEN fusion_ms >= 0 AND fusion_ms < 5000 THEN fusion_ms END), 0.0) FROM decisions"
+            ).fetchone()[0]
             recent = self._conn.execute(
                 """
                 SELECT
@@ -806,7 +949,7 @@ class SIEMStore:
                     COALESCE(SUM(CASE WHEN final_verdict != 'BENIGN' THEN 1 ELSE 0 END), 0) AS threats,
                     COALESCE(SUM(CASE WHEN severity IN ('CRITICAL', 'HIGH') THEN 1 ELSE 0 END), 0) AS high_critical,
                     COALESCE(SUM(CASE WHEN final_verdict = 'ZERO_DAY_SUSPECT' THEN 1 ELSE 0 END), 0) AS anomaly_reviews,
-                    COALESCE(AVG(fusion_ms), 0.0) AS avg_fusion_ms
+                    COALESCE(AVG(CASE WHEN fusion_ms >= 0 AND fusion_ms < 5000 THEN fusion_ms END), 0.0) AS avg_fusion_ms
                 FROM decisions
                 WHERE created_at >= ?
                 """,
@@ -830,61 +973,174 @@ class SIEMStore:
             "avg_fusion_ms_last_24h": round(float(recent["avg_fusion_ms"] or 0.0), 3),
         }
 
-    def analytics_summary(self) -> Dict[str, Any]:
+    @staticmethod
+    def _map_ip_geo(ip: Optional[str]) -> Dict[str, Any]:
+        """Deterministically classify an IP to Protected LAN or an IANA RIR macro-region."""
+        if not ip:
+            return {"region": "Unknown", "lat": 20.0, "lon": 0.0, "is_private": False}
+        try:
+            addr = ipaddress.ip_address(str(ip).strip())
+        except ValueError:
+            return {"region": "Unknown", "lat": 20.0, "lon": 0.0, "is_private": False}
+
+        if addr.is_private or addr.is_loopback or addr.is_link_local or addr.is_reserved:
+            return {
+                "region": "Protected LAN (HOME_NET)",
+                "lat": 24.86,
+                "lon": 67.00,
+                "is_private": True,
+            }
+
+        if addr.version == 6:
+            first_hextet = int(addr.packed[0]) << 8 | int(addr.packed[1])
+            jitter_lat = ((addr.packed[2] % 11) - 5) * 1.4
+            jitter_lon = ((addr.packed[3] % 15) - 7) * 1.8
+            if 0x2600 <= first_hextet <= 0x262F:
+                return {"region": "North America (ARIN)", "lat": 39.0 + jitter_lat, "lon": -98.0 + jitter_lon, "is_private": False}
+            if 0x2A00 <= first_hextet <= 0x2A0F:
+                return {"region": "Europe (RIPE)", "lat": 50.0 + jitter_lat, "lon": 10.0 + jitter_lon, "is_private": False}
+            if 0x2400 <= first_hextet <= 0x240F:
+                return {"region": "Asia-Pacific (APNIC)", "lat": 31.0 + jitter_lat, "lon": 114.0 + jitter_lon, "is_private": False}
+            return {"region": "Global IPv6", "lat": 25.0 + jitter_lat, "lon": 15.0 + jitter_lon, "is_private": False}
+
+        octets = addr.packed
+        first = octets[0]
+        j_lat = ((octets[1] % 13) - 6) * 1.5
+        j_lon = ((octets[2] % 17) - 8) * 1.8
+
+        # Deterministic IANA RIR macro-region assignment by first octet
+        if first in {1, 14, 27, 36, 39, 42, 43, 49, 58, 59, 60, 61, 101, 103, 106, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 175, 180, 182, 183, 202, 203, 210, 211, 218, 219, 220, 221, 222, 223}:
+            return {"region": "Asia-Pacific (APNIC)", "lat": 32.0 + j_lat, "lon": 112.0 + j_lon, "is_private": False}
+        if first in {2, 5, 31, 37, 46, 62, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 109, 141, 145, 151, 176, 178, 185, 188, 193, 194, 195, 212, 213, 217}:
+            return {"region": "Europe / RIPE", "lat": 50.0 + j_lat * 0.7, "lon": 12.0 + j_lon * 1.1, "is_private": False}
+        if first in {41, 102, 105, 154, 196, 197}:
+            return {"region": "Africa (AFRINIC)", "lat": 4.0 + j_lat, "lon": 20.0 + j_lon, "is_private": False}
+        if first in {177, 179, 181, 186, 187, 189, 190, 191, 200, 201}:
+            return {"region": "South America (LACNIC)", "lat": -16.0 + j_lat, "lon": -58.0 + j_lon, "is_private": False}
+        return {"region": "North America (ARIN)", "lat": 38.0 + j_lat, "lon": -96.0 + j_lon, "is_private": False}
+
+    def analytics_summary(self, since_seconds: Optional[int] = None) -> Dict[str, Any]:
         """Compute multi-chart & multi-table SIEM analytics from stored decisions."""
+        now = time.time()
+        cutoff = (now - int(since_seconds)) if since_seconds is not None else 0.0
+        time_clause = "created_at >= ?"
         with self._lock:
             sev_rows = self._conn.execute(
-                "SELECT severity, COUNT(*) AS cnt FROM decisions GROUP BY severity"
+                f"SELECT severity, COUNT(*) AS cnt FROM decisions WHERE {time_clause} GROUP BY severity",
+                (cutoff,),
             ).fetchall()
             verdict_rows = self._conn.execute(
-                "SELECT final_verdict, COUNT(*) AS cnt FROM decisions GROUP BY final_verdict ORDER BY cnt DESC"
+                f"SELECT final_verdict, COUNT(*) AS cnt FROM decisions WHERE {time_clause} GROUP BY final_verdict ORDER BY cnt DESC",
+                (cutoff,),
             ).fetchall()
             cls_rows = self._conn.execute(
-                """
+                f"""
                 SELECT canonical_attack_class, COUNT(*) AS cnt
                 FROM decisions
-                WHERE final_verdict != 'BENIGN'
+                WHERE {time_clause} AND final_verdict != 'BENIGN'
                 GROUP BY canonical_attack_class
                 ORDER BY cnt DESC
-                """
+                """,
+                (cutoff,),
             ).fetchall()
             ip_rows = self._conn.execute(
-                """
+                f"""
                 SELECT src_ip, COUNT(*) AS hits, MAX(risk_score) AS max_risk,
-                       MAX(final_verdict) AS top_verdict
+                       MAX(final_verdict) AS top_verdict, MAX(severity) AS top_severity
                 FROM decisions
-                WHERE final_verdict != 'BENIGN' AND src_ip IS NOT NULL
+                WHERE {time_clause} AND final_verdict != 'BENIGN' AND src_ip IS NOT NULL
                 GROUP BY src_ip
                 ORDER BY hits DESC, max_risk DESC
                 LIMIT 10
-                """
+                """,
+                (cutoff,),
             ).fetchall()
             port_rows = self._conn.execute(
-                """
+                f"""
                 SELECT dst_port, proto, COUNT(*) AS hits, MAX(severity) AS top_severity
                 FROM decisions
-                WHERE final_verdict != 'BENIGN'
+                WHERE {time_clause} AND final_verdict != 'BENIGN'
                 GROUP BY dst_port, proto
                 ORDER BY hits DESC
                 LIMIT 10
-                """
+                """,
+                (cutoff,),
             ).fetchall()
+            proto_rows = self._conn.execute(
+                f"""
+                SELECT COALESCE(UPPER(proto), 'UNKNOWN') AS proto,
+                       COUNT(*) AS cnt,
+                       COALESCE(SUM(CASE WHEN final_verdict != 'BENIGN' THEN 1 ELSE 0 END), 0) AS threats
+                FROM decisions
+                WHERE {time_clause}
+                GROUP BY COALESCE(UPPER(proto), 'UNKNOWN')
+                ORDER BY cnt DESC
+                """,
+                (cutoff,),
+            ).fetchall()
+            edge_rows = self._conn.execute(
+                f"""
+                SELECT src_ip, dst_ip, dst_port, COALESCE(UPPER(proto), 'TCP') AS proto,
+                       COUNT(*) AS hits,
+                       COALESCE(SUM(CASE WHEN final_verdict != 'BENIGN' THEN 1 ELSE 0 END), 0) AS threats,
+                       MAX(risk_score) AS max_risk,
+                       MAX(final_verdict) AS top_verdict,
+                       MAX(CASE severity WHEN 'CRITICAL' THEN 4 WHEN 'HIGH' THEN 3 WHEN 'MEDIUM' THEN 2 ELSE 1 END) AS sev_rank
+                FROM decisions
+                WHERE {time_clause} AND src_ip IS NOT NULL AND dst_ip IS NOT NULL
+                GROUP BY src_ip, dst_ip, dst_port, COALESCE(UPPER(proto), 'TCP')
+                ORDER BY threats DESC, hits DESC
+                LIMIT 24
+                """,
+                (cutoff,),
+            ).fetchall()
+            risk_rows = self._conn.execute(
+                f"""
+                SELECT
+                    COALESCE(SUM(CASE WHEN risk_score < 20 THEN 1 ELSE 0 END), 0) AS b0,
+                    COALESCE(SUM(CASE WHEN risk_score >= 20 AND risk_score < 40 THEN 1 ELSE 0 END), 0) AS b1,
+                    COALESCE(SUM(CASE WHEN risk_score >= 40 AND risk_score < 60 THEN 1 ELSE 0 END), 0) AS b2,
+                    COALESCE(SUM(CASE WHEN risk_score >= 60 AND risk_score < 80 THEN 1 ELSE 0 END), 0) AS b3,
+                    COALESCE(SUM(CASE WHEN risk_score >= 80 THEN 1 ELSE 0 END), 0) AS b4
+                FROM decisions
+                WHERE {time_clause}
+                """,
+                (cutoff,),
+            ).fetchone()
+            recent_incident_rows = self._conn.execute(
+                f"""
+                SELECT decision_id, created_at, timestamp, severity, final_verdict,
+                       canonical_attack_class, src_ip, dst_ip, dst_port, proto, risk_score
+                FROM decisions
+                WHERE {time_clause} AND final_verdict != 'BENIGN'
+                ORDER BY created_at DESC
+                LIMIT 6
+                """,
+                (cutoff,),
+            ).fetchall()
+            active_rules_cnt = self._conn.execute(
+                "SELECT COUNT(*) FROM enforced_rules WHERE status = 'ACTIVE' AND expires_at > ?",
+                (now,),
+            ).fetchone()[0]
             mitre_rows = self._conn.execute(
-                """
+                f"""
                 SELECT payload_json, severity
                 FROM decisions
-                WHERE final_verdict != 'BENIGN'
+                WHERE {time_clause} AND final_verdict != 'BENIGN'
                 ORDER BY created_at DESC
                 LIMIT 500
-                """
+                """,
+                (cutoff,),
             ).fetchall()
             timeline_rows = self._conn.execute(
-                """
+                f"""
                 SELECT created_at, final_verdict
                 FROM decisions
+                WHERE {time_clause}
                 ORDER BY created_at DESC
                 LIMIT 120
-                """
+                """,
+                (cutoff,),
             ).fetchall()
 
         sev_map = {"CRITICAL": 0, "HIGH": 0, "MEDIUM": 0, "INFO": 0}
@@ -892,8 +1148,18 @@ class SIEMStore:
             key = str(r["severity"] or "INFO").upper()
             sev_map[key] = int(r["cnt"])
 
+        total_decisions = sum(sev_map.values())
+        penalty = (sev_map["CRITICAL"] * 12) + (sev_map["HIGH"] * 6) + (sev_map["MEDIUM"] * 2)
+        if total_decisions > 0:
+            weighted_risk = (penalty / max(1, total_decisions)) * 12.0
+            mitigation_bonus = min(10.0, float(active_rules_cnt) * 2.5)
+            posture_score = int(max(15, min(100, round(100.0 - weighted_risk + mitigation_bonus))))
+        else:
+            posture_score = 100
+
         mitre_agg: Dict[str, Dict[str, Any]] = {}
         sev_rank = {"CRITICAL": 4, "HIGH": 3, "MEDIUM": 2, "INFO": 1}
+        rank_to_sev = {4: "CRITICAL", 3: "HIGH", 2: "MEDIUM", 1: "INFO"}
         for r in mitre_rows:
             try:
                 payload = json.loads(r["payload_json"])
@@ -928,6 +1194,32 @@ class SIEMStore:
                     "benign": benign_in_chunk,
                 })
 
+        top_ips_list = [
+            {
+                "src_ip": r["src_ip"],
+                "hits": int(r["hits"]),
+                "max_risk": float(r["max_risk"] or 0.0),
+                "top_verdict": r["top_verdict"],
+                "top_severity": r["top_severity"] or "MEDIUM",
+            }
+            for r in ip_rows
+        ]
+
+        threat_origins = []
+        for entry in top_ips_list:
+            geo = self._map_ip_geo(entry["src_ip"])
+            threat_origins.append({
+                "src_ip": entry["src_ip"],
+                "region": geo["region"],
+                "lat": geo["lat"],
+                "lon": geo["lon"],
+                "is_private": geo["is_private"],
+                "hits": entry["hits"],
+                "max_risk": entry["max_risk"],
+                "top_verdict": entry["top_verdict"],
+                "severity": entry["top_severity"],
+            })
+
         return {
             "severity_breakdown": sev_map,
             "verdict_breakdown": [
@@ -937,15 +1229,7 @@ class SIEMStore:
                 {"attack_class": r["canonical_attack_class"], "count": int(r["cnt"])}
                 for r in cls_rows
             ],
-            "top_source_ips": [
-                {
-                    "src_ip": r["src_ip"],
-                    "hits": int(r["hits"]),
-                    "max_risk": float(r["max_risk"] or 0.0),
-                    "top_verdict": r["top_verdict"],
-                }
-                for r in ip_rows
-            ],
+            "top_source_ips": top_ips_list,
             "top_target_ports": [
                 {
                     "dst_port": r["dst_port"],
@@ -961,6 +1245,53 @@ class SIEMStore:
                 reverse=True,
             ),
             "timeline": buckets,
+            "protocol_breakdown": [
+                {
+                    "proto": r["proto"],
+                    "count": int(r["cnt"]),
+                    "threats": int(r["threats"]),
+                }
+                for r in proto_rows
+            ],
+            "network_edges": [
+                {
+                    "src_ip": r["src_ip"],
+                    "dst_ip": r["dst_ip"],
+                    "dst_port": r["dst_port"],
+                    "proto": r["proto"],
+                    "hits": int(r["hits"]),
+                    "threats": int(r["threats"]),
+                    "max_risk": float(r["max_risk"] or 0.0),
+                    "top_verdict": r["top_verdict"],
+                    "max_severity": rank_to_sev.get(int(r["sev_rank"] or 1), "INFO"),
+                }
+                for r in edge_rows
+            ],
+            "threat_origins": threat_origins,
+            "risk_histogram": [
+                {"bucket": "0-19", "count": int(risk_rows["b0"]) if risk_rows else 0},
+                {"bucket": "20-39", "count": int(risk_rows["b1"]) if risk_rows else 0},
+                {"bucket": "40-59", "count": int(risk_rows["b2"]) if risk_rows else 0},
+                {"bucket": "60-79", "count": int(risk_rows["b3"]) if risk_rows else 0},
+                {"bucket": "80-100", "count": int(risk_rows["b4"]) if risk_rows else 0},
+            ],
+            "posture_score": posture_score,
+            "recent_incidents": [
+                {
+                    "decision_id": r["decision_id"],
+                    "created_at": r["created_at"],
+                    "timestamp": r["timestamp"],
+                    "severity": r["severity"],
+                    "final_verdict": r["final_verdict"],
+                    "canonical_attack_class": r["canonical_attack_class"],
+                    "src_ip": r["src_ip"],
+                    "dst_ip": r["dst_ip"],
+                    "dst_port": r["dst_port"],
+                    "proto": r["proto"],
+                    "risk_score": float(r["risk_score"] or 0.0),
+                }
+                for r in recent_incident_rows
+            ],
         }
 
     def export_verified_feedback(self, limit: int = 500) -> List[Dict[str, Any]]:
@@ -1001,6 +1332,264 @@ class SIEMStore:
                 "raw_flow": raw_flow,
             })
         return exported
+
+    _SPL_FIELD_MAP: Dict[str, Tuple[str, str]] = {
+        "severity": ("severity", "text"),
+        "verdict": ("final_verdict", "text"),
+        "final_verdict": ("final_verdict", "text"),
+        "class": ("canonical_attack_class", "text"),
+        "attack_class": ("canonical_attack_class", "text"),
+        "canonical_attack_class": ("canonical_attack_class", "text"),
+        "src_ip": ("src_ip", "text"),
+        "dst_ip": ("dst_ip", "text"),
+        "src_port": ("src_port", "num"),
+        "dst_port": ("dst_port", "num"),
+        "proto": ("proto", "text"),
+        "risk": ("risk_score", "num"),
+        "risk_score": ("risk_score", "num"),
+        "action": ("recommended_action", "text"),
+        "recommended_action": ("recommended_action", "text"),
+    }
+
+    def run_spl_query(
+        self,
+        query: str,
+        since_seconds: Optional[int] = None,
+        limit: int = 200,
+    ) -> Dict[str, Any]:
+        """Safely parse and execute a Splunk-style SPL query over stored decisions."""
+        t0 = time.perf_counter()
+        raw_query = (query or "").strip()
+        segments = [seg.strip() for seg in raw_query.split("|") if seg.strip()]
+        base_expr = segments[0] if segments else ""
+        pipe_cmds = segments[1:] if len(segments) > 1 else []
+
+        clauses: List[str] = []
+        params: List[Any] = []
+        if since_seconds is not None:
+            clauses.append("d.created_at >= ?")
+            params.append(time.time() - int(since_seconds))
+
+        if base_expr and base_expr != "*":
+            try:
+                tokens = shlex.split(base_expr)
+            except ValueError:
+                tokens = base_expr.split()
+            cond_re = re.compile(r"^([A-Za-z0-9_]+)\s*(!=|>=|<=|=|>|<)\s*(.+)$")
+            for tok in tokens:
+                if tok.upper() in {"AND", "OR", "*"}:
+                    continue
+                m = cond_re.match(tok)
+                if m:
+                    field_key, op, raw_val = m.group(1).lower(), m.group(2), m.group(3).strip("\"'")
+                    if field_key == "index":
+                        continue
+                    mapped = self._SPL_FIELD_MAP.get(field_key)
+                    if not mapped:
+                        # Unknown field cannot match any record safely
+                        clauses.append("1 = 0")
+                        continue
+                    col_name, col_type = mapped
+                    if col_type == "num":
+                        try:
+                            num_val = float(raw_val)
+                        except ValueError:
+                            clauses.append("1 = 0")
+                            continue
+                        clauses.append(f"{col_name} {op} ?")
+                        params.append(num_val)
+                    else:
+                        if "*" in raw_val:
+                            like_val = raw_val.replace("*", "%")
+                            sql_op = "NOT LIKE" if op == "!=" else "LIKE"
+                            clauses.append(f"UPPER(COALESCE({col_name}, '')) {sql_op} UPPER(?)")
+                            params.append(like_val)
+                        elif op == "!=":
+                            clauses.append(f"UPPER(COALESCE({col_name}, '')) != UPPER(?)")
+                            params.append(raw_val)
+                        else:
+                            clauses.append(f"UPPER(COALESCE({col_name}, '')) = UPPER(?)")
+                            params.append(raw_val)
+                else:
+                    clean_tok = tok.strip("\"'")
+                    if clean_tok:
+                        like = f"%{clean_tok}%"
+                        clauses.append(
+                            "(src_ip LIKE ? OR dst_ip LIKE ? OR canonical_attack_class LIKE ? "
+                            "OR final_verdict LIKE ? OR recommended_action LIKE ?)"
+                        )
+                        params.extend([like, like, like, like, like])
+
+        where_sql = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+        fetch_limit = max(250, min(1000, int(limit) * 3))
+        sql = f"""
+            SELECT d.*, (x.decision_id IS NOT NULL) AS has_xai
+            FROM decisions d
+            LEFT JOIN xai_bundles x ON d.decision_id = x.decision_id
+            {where_sql}
+            ORDER BY d.created_at DESC
+            LIMIT ?
+        """
+        with self._lock:
+            total_matched = int(
+                self._conn.execute(f"SELECT COUNT(*) FROM decisions d {where_sql}", params).fetchone()[0]
+            )
+            rows = self._conn.execute(sql, params + [fetch_limit]).fetchall()
+
+        events: List[Dict[str, Any]] = [
+            {
+                "decision_id": r["decision_id"],
+                "flow_id": r["flow_id"],
+                "timestamp": r["timestamp"],
+                "src_ip": r["src_ip"],
+                "dst_ip": r["dst_ip"],
+                "src_port": r["src_port"],
+                "dst_port": r["dst_port"],
+                "proto": r["proto"],
+                "final_verdict": r["final_verdict"],
+                "severity": r["severity"],
+                "risk_score": float(r["risk_score"] or 0.0),
+                "canonical_attack_class": r["canonical_attack_class"],
+                "recommended_action": r["recommended_action"],
+                "occurrence_count": int(r["occurrence_count"] or 1),
+                "fusion_ms": float(r["fusion_ms"] or 0.0),
+                "has_xai": bool(r["has_xai"]),
+                "created_at": r["created_at"],
+            }
+            for r in rows
+        ]
+
+        # Build Interesting Fields sidebar summary
+        field_keys = [
+            "src_ip",
+            "dst_ip",
+            "dst_port",
+            "proto",
+            "severity",
+            "final_verdict",
+            "canonical_attack_class",
+        ]
+        fields_summary: List[Dict[str, Any]] = []
+        sample_len = max(1, len(events))
+        for fk in field_keys:
+            counts: Dict[str, int] = {}
+            for ev in events:
+                val = str(ev.get(fk) if ev.get(fk) is not None else "—")
+                counts[val] = counts.get(val, 0) + 1
+            top_vals = sorted(counts.items(), key=lambda x: x[1], reverse=True)[:5]
+            fields_summary.append({
+                "field": fk,
+                "distinct": len(counts),
+                "top_values": [
+                    {"value": v, "count": c, "percent": round((c / sample_len) * 100.0, 1)}
+                    for v, c in top_vals
+                ],
+            })
+
+        # Build 16-bucket Timeline Histogram from matched events
+        chron = list(reversed(events[:160]))
+        timeline: List[Dict[str, Any]] = []
+        if chron:
+            csize = max(1, (len(chron) + 15) // 16)
+            for idx in range(0, len(chron), csize):
+                chunk = chron[idx : idx + csize]
+                alerts_cnt = sum(1 for item in chunk if item["final_verdict"] != "BENIGN")
+                timeline.append({
+                    "label": time.strftime("%H:%M:%S", time.localtime(chunk[-1]["created_at"])),
+                    "alerts": alerts_cnt,
+                    "benign": len(chunk) - alerts_cnt,
+                })
+
+        # Execute safe pipe commands
+        mode = "events"
+        stats_columns: List[str] = []
+        stats_rows: List[Dict[str, Any]] = []
+        head_limit = min(int(limit), len(events))
+
+        for cmd in pipe_cmds:
+            lower = cmd.lower().strip()
+            if lower.startswith("stats "):
+                mode = "stats"
+                by_match = re.search(r"\bby\s+(.+)$", cmd, re.IGNORECASE)
+                by_cols = []
+                if by_match:
+                    for raw_c in by_match.group(1).split(","):
+                        ck = raw_c.strip().lower()
+                        mapped = self._SPL_FIELD_MAP.get(ck)
+                        by_cols.append(mapped[0] if mapped else ck)
+                if not by_cols:
+                    by_cols = ["final_verdict"]
+                want_max_risk = "max(risk" in lower
+                grouped: Dict[Tuple[Any, ...], Dict[str, Any]] = {}
+                for ev in events:
+                    key = tuple(ev.get(c, "—") for c in by_cols)
+                    if key not in grouped:
+                        row_dict = {c: key[i] for i, c in enumerate(by_cols)}
+                        row_dict["count"] = 0
+                        if want_max_risk:
+                            row_dict["max_risk"] = 0.0
+                        grouped[key] = row_dict
+                    grouped[key]["count"] += 1
+                    if want_max_risk:
+                        grouped[key]["max_risk"] = max(
+                            grouped[key]["max_risk"], float(ev.get("risk_score") or 0.0)
+                        )
+                stats_columns = list(by_cols) + ["count"] + (["max_risk"] if want_max_risk else [])
+                stats_rows = sorted(grouped.values(), key=lambda x: x["count"], reverse=True)
+            elif lower.startswith("top "):
+                mode = "stats"
+                parts = cmd.split()[1:]
+                top_n = 10
+                target_field = "src_ip"
+                for p in parts:
+                    if p.isdigit():
+                        top_n = max(1, min(50, int(p)))
+                    else:
+                        mapped = self._SPL_FIELD_MAP.get(p.lower())
+                        target_field = mapped[0] if mapped else p.lower()
+                counts: Dict[Any, int] = {}
+                for ev in events:
+                    val = ev.get(target_field, "—")
+                    counts[val] = counts.get(val, 0) + 1
+                sorted_counts = sorted(counts.items(), key=lambda x: x[1], reverse=True)[:top_n]
+                stats_columns = [target_field, "count", "percent"]
+                stats_rows = [
+                    {
+                        target_field: k,
+                        "count": c,
+                        "percent": round((c / sample_len) * 100.0, 1),
+                    }
+                    for k, c in sorted_counts
+                ]
+            elif lower.startswith("head "):
+                arg = cmd.split()[1] if len(cmd.split()) > 1 else ""
+                if arg.isdigit():
+                    n_val = max(1, min(500, int(arg)))
+                    if mode == "stats":
+                        stats_rows = stats_rows[:n_val]
+                    else:
+                        head_limit = min(head_limit, n_val)
+            elif lower.startswith("sort "):
+                arg = cmd.split()[1] if len(cmd.split()) > 1 else ""
+                desc = arg.startswith("-")
+                sort_key = arg.lstrip("+-").lower()
+                mapped = self._SPL_FIELD_MAP.get(sort_key)
+                actual_key = mapped[0] if mapped else sort_key
+                target_list = stats_rows if mode == "stats" else events
+                target_list.sort(key=lambda r: (r.get(actual_key) is None, r.get(actual_key)), reverse=desc)
+
+        elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+        return {
+            "query": raw_query,
+            "total_matched": total_matched,
+            "elapsed_ms": elapsed_ms,
+            "mode": mode,
+            "events": events[:head_limit],
+            "stats_columns": stats_columns,
+            "stats_rows": stats_rows[:200],
+            "fields": fields_summary,
+            "timeline": timeline,
+        }
 
     def close(self) -> None:
         with self._lock:

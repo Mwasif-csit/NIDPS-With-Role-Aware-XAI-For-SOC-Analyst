@@ -777,11 +777,20 @@ class NIDPSPipeline:
         # where LightGBM is >99.9% confident Benign, preventing benign CDN/HTTPS false-positive alerts.
         is_normal_established_tcp = (
             (proc["flag_ack"].values == 1)
-            & ((proc["flag_rst"].values == 0) | (proc["flag_fin"].values == 1))
             & (proc["flag_urg"].values == 0)
-            & (np.asarray(proc["bytes_per_packet"], dtype=np.float64) > 250.0)
-            & (np.asarray(proc["packets"], dtype=np.float64) >= 10)
-            & (atk_prob < 0.005)
+            & (
+                (
+                    ((proc["flag_rst"].values == 0) | (proc["flag_fin"].values == 1))
+                    & (np.asarray(proc["bytes_per_packet"], dtype=np.float64) > 250.0)
+                    & (np.asarray(proc["packets"], dtype=np.float64) >= 10)
+                    & (atk_prob < 0.005)
+                )
+                | (
+                    (proc["flag_fin"].values == 1)
+                    & (np.asarray(proc["packets"], dtype=np.float64) >= 2)
+                    & (atk_prob < 0.001)
+                )
+            )
         )
         is_behavioral_anomaly = (
             (~is_known_attack)
@@ -849,11 +858,20 @@ class NIDPSPipeline:
         is_known = atk_prob >= self.bin_thresh
         is_normal_established_tcp = (
             (int(proc["flag_ack"].iloc[0]) == 1)
-            and (int(proc["flag_rst"].iloc[0]) == 0 or int(proc["flag_fin"].iloc[0]) == 1)
             and (int(proc["flag_urg"].iloc[0]) == 0)
-            and (float(proc["bytes_per_packet"].iloc[0]) > 250.0)
-            and (float(proc["packets"].iloc[0]) >= 10)
-            and (atk_prob < 0.005)
+            and (
+                (
+                    (int(proc["flag_rst"].iloc[0]) == 0 or int(proc["flag_fin"].iloc[0]) == 1)
+                    and (float(proc["bytes_per_packet"].iloc[0]) > 250.0)
+                    and (float(proc["packets"].iloc[0]) >= 10)
+                    and (atk_prob < 0.005)
+                )
+                or (
+                    int(proc["flag_fin"].iloc[0]) == 1
+                    and (float(proc["packets"].iloc[0]) >= 2)
+                    and (atk_prob < 0.001)
+                )
+            )
         )
         is_behavioral_anomaly = (
             (not is_known)
@@ -922,11 +940,20 @@ class NIDPSPipeline:
         is_known = atk_prob >= self.bin_thresh
         is_normal_established_tcp = (
             (int(row_dict["flag_ack"]) == 1)
-            and (int(row_dict["flag_rst"]) == 0 or int(row_dict["flag_fin"]) == 1)
             and (int(row_dict["flag_urg"]) == 0)
-            and (row_dict["bytes_per_packet"] > 250.0)
-            and (row_dict["packets"] >= 10.0)
-            and (atk_prob < 0.005)
+            and (
+                (
+                    (int(row_dict["flag_rst"]) == 0 or int(row_dict["flag_fin"]) == 1)
+                    and (row_dict["bytes_per_packet"] > 250.0)
+                    and (row_dict["packets"] >= 10.0)
+                    and (atk_prob < 0.005)
+                )
+                or (
+                    int(row_dict["flag_fin"]) == 1
+                    and (row_dict["packets"] >= 2.0)
+                    and (atk_prob < 0.001)
+                )
+            )
         )
         is_behavioral_anomaly = (
             (not is_known)

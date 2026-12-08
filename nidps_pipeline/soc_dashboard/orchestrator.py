@@ -55,19 +55,19 @@ class PipelineOrchestrator:
 
         self.ingestor = EveIngestor(config=self.ingestion_config, broker=self.broker)
         self.ml_worker = MLInferenceWorker(
-            config=InferenceConfig(),
+            config=InferenceConfig(block_ms=0),
             ingestion_config=self.ingestion_config,
             broker=self.broker,
             pipeline=self.pipeline,
         )
         self.fusion_worker = DecisionFusionWorker(
-            config=FusionConfig(),
+            config=FusionConfig(block_ms=0),
             ingestion_config=self.ingestion_config,
             broker=self.broker,
             alert_cache=self.ingestor.alert_cache,
         )
         self.xai_worker = AsyncXAIWorker(
-            config=XAIConfig(),
+            config=XAIConfig(block_ms=0),
             ingestion_config=self.ingestion_config,
             broker=self.broker,
             pipeline=self.pipeline,
@@ -394,18 +394,16 @@ class PipelineOrchestrator:
             batch = self.fusion_worker.run_once()
             if not batch:
                 break
-            for dec in batch:
-                self.store.save_decision(dec)
-                decisions.append(dec)
+            decisions.extend(batch)
+        self.store.save_decisions_batch(decisions)
 
         xai_bundles: List[Dict[str, Any]] = []
         while True:
             x_batch = self.xai_worker.run_once()
             if not x_batch:
                 break
-            for bundle in x_batch:
-                self.store.save_xai_bundle(bundle)
-                xai_bundles.append(bundle)
+            xai_bundles.extend(x_batch)
+        self.store.save_xai_bundles_batch(xai_bundles)
 
         return {
             "ingested_lines": len(lines),

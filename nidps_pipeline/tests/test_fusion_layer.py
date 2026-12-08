@@ -227,6 +227,43 @@ class TestFusionLayer(unittest.TestCase):
         self.assertEqual(fake_client.xpending(fus_cfg.ml_input_stream, fus_cfg.consumer_group)["pending"], 0)
         self.assertEqual(fake_client.xpending(fus_cfg.alert_input_stream, fus_cfg.alert_consumer_group)["pending"], 0)
 
+    def test_harmless_noise_guards_preserve_real_attacks(self):
+        engine = DecisionFusionEngine(FusionConfig())
+
+        # 1. Informational Suricata ET INFO (sev=3) + ML benign -> BENIGN
+        et_info = {
+            "sid": 2030001,
+            "signature": "ET INFO Observed Google DNS over HTTPS Domain",
+            "category": "Misc activity",
+            "severity": 3,
+            "action": "ALERT",
+            "is_ml_generated_sid": False,
+        }
+        d_info = engine.fuse(_make_ml_env("BENIGN", "benign", 0.0001, flow_id=11), et_info)
+        self.assertEqual(d_info["final_verdict"], "BENIGN")
+
+        # 2. Windows LLMNR multicast UDP 5355 -> BENIGN
+        llmnr_env = _make_ml_env("KNOWN_ATTACK", "reconnaissance", 0.85, flow_id=12, src_ip="192.168.1.16")
+        llmnr_env["dst_ip"] = "224.0.0.252"
+        llmnr_env["dst_port"] = 5355
+        llmnr_env["proto"] = "UDP"
+        self.assertEqual(engine.fuse(llmnr_env, None)["final_verdict"], "BENIGN")
+
+        # 3. Outbound private->public single-SYN :443 -> BENIGN, whereas inbound public->private :443 still alerts
+        out_https = _make_ml_env("KNOWN_ATTACK", "web-attack", 0.96, flow_id=13, src_ip="10.164.59.84")
+        out_https["dst_ip"] = "104.18.37.228"
+        out_https["dst_port"] = 443
+        out_https["proto"] = "TCP"
+        out_https["raw_flow"] = {"packets": 1, "flag_syn": 1, "flag_ack": 0, "src_unique_dst_ports_60s": 1}
+        self.assertEqual(engine.fuse(out_https, None)["final_verdict"], "BENIGN")
+
+        in_https = _make_ml_env("KNOWN_ATTACK", "web-attack", 0.96, flow_id=14, src_ip="185.220.101.44")
+        in_https["dst_ip"] = "10.0.0.15"
+        in_https["dst_port"] = 443
+        in_https["proto"] = "TCP"
+        in_https["raw_flow"] = {"packets": 1, "flag_syn": 1, "flag_ack": 0, "src_unique_dst_ports_60s": 1}
+        self.assertEqual(engine.fuse(in_https, None)["final_verdict"], "ML_EVASION_ATTACK")
+
 
 if __name__ == "__main__":
     unittest.main()

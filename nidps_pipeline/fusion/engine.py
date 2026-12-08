@@ -3,6 +3,7 @@ Conflict-Free Enterprise Decision Fusion Engine & Alert Deduplicator.
 """
 from __future__ import annotations
 
+import ipaddress
 import threading
 import time
 import uuid
@@ -89,6 +90,69 @@ class DecisionFusionEngine:
             maxsize=self.config.dedup_maxsize,
         )
 
+    @staticmethod
+    def _is_informational_suricata_alert(suricata_alert: Optional[Dict[str, Any]]) -> bool:
+        """Return True for low-severity informational Suricata notices (not attack signatures)."""
+        if not suricata_alert:
+            return False
+        action = str(suricata_alert.get("action", "ALERT")).upper()
+        if action != "ALERT" or bool(suricata_alert.get("is_ml_generated_sid", False)):
+            return False
+        try:
+            sev = int(suricata_alert.get("severity", 3) or 3)
+        except (TypeError, ValueError):
+            sev = 3
+        sig = str(suricata_alert.get("signature") or "").upper()
+        return sev >= 3 and sig.startswith(("ET INFO ", "ET FILE_SHARING ", "SURICATA STREAM"))
+
+    @staticmethod
+    def _is_benign_lan_discovery(ml_envelope: Dict[str, Any]) -> bool:
+        """Return True for standard OS link-local multicast/broadcast discovery (mDNS/LLMNR/SSDP)."""
+        proto = str(ml_envelope.get("proto") or "").upper()
+        if proto != "UDP":
+            return False
+        try:
+            dport = int(ml_envelope.get("dst_port") or 0)
+        except (TypeError, ValueError):
+            return False
+        if dport not in {5353, 5355, 1900, 137, 138, 7899}:
+            return False
+        dst_ip = str(ml_envelope.get("dst_ip") or "").strip().lower()
+        return (
+            dst_ip.startswith("224.0.0.")
+            or dst_ip == "255.255.255.255"
+            or dst_ip.startswith("ff02:")
+        )
+
+    @staticmethod
+    def _is_benign_outbound_https_syn(ml_envelope: Dict[str, Any]) -> bool:
+        """Return True for normal client Happy-Eyeballs speculative SYN-only :443 flows."""
+        proto = str(ml_envelope.get("proto") or "").upper()
+        try:
+            dport = int(ml_envelope.get("dst_port") or 0)
+        except (TypeError, ValueError):
+            return False
+        if proto != "TCP" or dport != 443:
+            return False
+        raw = ml_envelope.get("raw_flow") or {}
+        if not raw:
+            return False
+        try:
+            pkts = float(raw.get("packets") or 0)
+            syn = int(raw.get("flag_syn") or 0)
+            ack = int(raw.get("flag_ack") or 0)
+            uniq_ports = float(raw.get("src_unique_dst_ports_60s") or 1)
+        except (TypeError, ValueError):
+            return False
+        if not (pkts <= 2 and syn == 1 and ack == 0 and uniq_ports <= 2):
+            return False
+        try:
+            src_addr = ipaddress.ip_address(str(ml_envelope.get("src_ip") or "").strip())
+            dst_addr = ipaddress.ip_address(str(ml_envelope.get("dst_ip") or "").strip())
+        except ValueError:
+            return False
+        return (src_addr.is_private or src_addr.is_global) and not dst_addr.is_private and src_addr.is_private
+
     def fuse(
         self,
         ml_envelope: Dict[str, Any],
@@ -105,6 +169,10 @@ class DecisionFusionEngine:
         conflict_note = ""
         manual_approval = True
         ips_mode = "ADVISORY_ONLY"
+
+        # Suppress non-actionable informational Suricata notices (e.g. ET INFO / pip / DoH)
+        if self._is_informational_suricata_alert(suricata_alert):
+            suricata_alert = None
 
         # Determine Suricata state with Guardrail 1 (Reserved ML SIDs 9001000-9001099)
         if suricata_alert is None:
@@ -203,7 +271,18 @@ class DecisionFusionEngine:
             requires_xai = True
 
         else:  # sur_state == "CLEAN"
-            if ml_verdict == "KNOWN_ATTACK":
+            if ml_verdict != "BENIGN" and (
+                self._is_benign_lan_discovery(ml_envelope)
+                or self._is_benign_outbound_https_syn(ml_envelope)
+            ):
+                final_verdict = "BENIGN"
+                severity = "INFO"
+                canonical_class = "benign"
+                rec_action = "ALLOW"
+                reason = "Harmless LAN discovery or outbound HTTPS Happy-Eyeballs handshake filtered as benign."
+                requires_xai = False
+
+            elif ml_verdict == "KNOWN_ATTACK":
                 final_verdict = "ML_EVASION_ATTACK"
                 canonical_class = ml_class
                 severity = (

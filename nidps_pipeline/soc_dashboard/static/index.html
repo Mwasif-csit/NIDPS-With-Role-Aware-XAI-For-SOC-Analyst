@@ -3,344 +3,657 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#0a1020" />
-  <title>Defense Guard | SOC</title>
-  <link rel="stylesheet" href="/static/styles.css" />
+  <meta name="theme-color" content="#060b14" />
+  <title>Defense Guard | Enterprise SIEM &amp; Role-Aware XAI</title>
+  <link rel="stylesheet" href="/static/styles.css?v=6" />
 </head>
 <body>
+  <div class="sidebar-backdrop hidden" id="sidebarBackdrop"></div>
   <div class="app-shell">
-    <aside class="sidebar">
+    <aside class="sidebar" id="sidebar">
       <a class="sidebar-brand" href="/" aria-label="Defense Guard home">
         <span class="brand-badge">DG</span>
         <span class="sidebar-brand-copy">
           <strong>Defense Guard</strong>
-          <small>Network Defense Center</small>
+          <small>Enterprise SIEM · 6-Layer NIDPS</small>
         </span>
       </a>
 
       <nav class="sidebar-nav" aria-label="Main navigation">
-        <p class="nav-section-title">Monitor</p>
-        <button class="tab-btn nav-link active" data-tab="overview" data-title="Overview" data-subtitle="Live posture and detection activity">
-          <span class="nav-icon">◫</span><span>Overview</span>
+        <div class="nav-group-label">Splunk ES Operations</div>
+        <button class="tab-btn nav-link active" data-tab="overview" data-title="Security Posture" data-subtitle="Splunk ES executive posture, live threat pulse, and priority notable events">
+          <span class="nav-icon">◈</span><span>Security Posture</span>
         </button>
-        <button class="tab-btn nav-link" data-tab="alerts" data-title="Live Alerts" data-subtitle="Triage and inspect unconfirmed candidates">
-          <span class="nav-icon">⌁</span><span>Live Alerts</span><span class="nav-count" id="navThreatCount">0</span>
+        <button class="tab-btn nav-link" data-tab="spl" data-title="Search &amp; Reporting (SPL)" data-subtitle="Run live SPL queries, pipe stats/top aggregations, and pivot on interesting fields">
+          <span class="nav-icon">⌕</span><span>Search &amp; Reporting</span>
         </button>
-        <button class="tab-btn nav-link" data-tab="logs" data-title="All Logs" data-subtitle="Persistent decision, network, and system history">
-          <span class="nav-icon">▤</span><span>All Logs</span><span class="nav-count" id="navLogsCount">0</span>
-        </button>
-        <button class="tab-btn nav-link" data-tab="analytics" data-title="Threat Analytics" data-subtitle="Trends, verdicts, classes, sources, and ports">
-          <span class="nav-icon">▥</span><span>Threat Analytics</span>
-        </button>
-        <button class="tab-btn nav-link" data-tab="mitre" data-title="MITRE ATT&CK" data-subtitle="Observed technique mapping from stored decisions">
-          <span class="nav-icon">⌗</span><span>MITRE ATT&amp;CK</span>
+        <button class="tab-btn nav-link" data-tab="alerts" data-title="Incident Review &amp; XAI" data-subtitle="Notable events triage with role-aware TreeSHAP evidence and IPS enforcement">
+          <span class="nav-icon">⚠</span><span>Incident Review</span>
+          <span class="nav-badge nav-badge-danger" id="navThreatCount">0</span>
         </button>
 
-        <p class="nav-section-title">Response</p>
-        <button class="tab-btn nav-link" data-tab="rules" data-title="IPS Rules" data-subtitle="Review dynamic enforcement rules">
-          <span class="nav-icon">⊘</span><span>IPS Rules</span>
+        <div class="nav-group-label">Intelligence</div>
+        <button class="tab-btn nav-link" data-tab="threatmap" data-title="Global Threat Map &amp; Topology" data-subtitle="Live external threat origins and internal host-to-host flow graph">
+          <span class="nav-icon">⌖</span><span>Threat Map &amp; Topology</span>
         </button>
-        <button class="tab-btn nav-link" data-tab="sensor" data-title="Network Sensor" data-subtitle="Suricata live capture and protected assets">
-          <span class="nav-icon">⌘</span><span>Network Sensor</span>
+        <button class="tab-btn nav-link" data-tab="analytics" data-title="Threat Analytics" data-subtitle="Verdicts, attack classes, protocol mix, risk distribution, and top targets">
+          <span class="nav-icon">▲</span><span>Threat Analytics</span>
         </button>
-        <button class="tab-btn nav-link" data-tab="feedback" data-title="Analyst Feedback" data-subtitle="Verified labels and offline retraining exports">
-          <span class="nav-icon">✓</span><span>Analyst Feedback</span>
+        <button class="tab-btn nav-link" data-tab="mitre" data-title="MITRE ATT&amp;CK Matrix" data-subtitle="Adversary tactic coverage and observed techniques across stored decisions">
+          <span class="nav-icon">❖</span><span>MITRE ATT&amp;CK</span>
         </button>
 
-        <p class="nav-section-title">Platform</p>
-        <button class="tab-btn nav-link" data-tab="health" data-title="System Health" data-subtitle="Runtime state and production readiness gates">
-          <span class="nav-icon">⌁</span><span>System Health</span>
+        <div class="nav-group-label">Response &amp; Sensor</div>
+        <button class="tab-btn nav-link" data-tab="logs" data-title="Live Network Logs" data-subtitle="Real-time Suricata network flow and alert telemetry">
+          <span class="nav-icon">≡</span><span>Live Network Logs</span>
+          <span class="nav-badge" id="navLogsCount">0</span>
+        </button>
+        <button class="tab-btn nav-link" data-tab="rules" data-title="IPS Enforcement" data-subtitle="Dynamic Suricata ml_dynamic.rules lifecycle and allowlist guardrails">
+          <span class="nav-icon">⛊</span><span>IPS Rules</span>
+          <span class="nav-badge" id="navRulesCount">0</span>
+        </button>
+        <button class="tab-btn nav-link" data-tab="sensor" data-title="Network Sensor" data-subtitle="Suricata 8.0.5 Npcap live interface telemetry and capture control">
+          <span class="nav-icon">⌁</span><span>Network Sensor</span>
+        </button>
+
+        <div class="nav-group-label">Governance</div>
+        <button class="tab-btn nav-link" data-tab="feedback" data-title="Analyst Feedback &amp; Retraining" data-subtitle="Human-verified labels isolated for offline calibration and retraining">
+          <span class="nav-icon">✎</span><span>Analyst Feedback</span>
+        </button>
+        <button class="tab-btn nav-link" data-tab="health" data-title="6-Layer Pipeline &amp; Readiness" data-subtitle="End-to-end telemetry health and production security gates">
+          <span class="nav-icon">♥</span><span>Pipeline &amp; Health</span>
         </button>
       </nav>
 
       <div class="sidebar-footer">
-        <div class="sidebar-status-row">
+        <div class="sensor-mini-status">
           <span class="status-dot" id="sidebarSensorDot"></span>
-          <span id="sensorSideText">Sensor checking</span>
+          <span id="sensorSideText">Suricata sensor standby</span>
         </div>
-        <div class="sidebar-retention" id="retentionLabel">Logs retained for 30 days</div>
-        <div class="sidebar-local" id="deploymentLabel">LOCAL-ONLY PREVIEW</div>
+        <div class="user-chip" id="userIdentity">
+          <div class="user-chip-row">
+            <div>
+              <span class="user-chip-label">Analyst Session</span>
+              <strong id="userIdentityName">Local SOC Operator</strong>
+            </div>
+            <span class="role-pill" id="userIdentityRole">TIER1</span>
+          </div>
+          <button class="btn btn-ghost btn-xs hidden" id="btnLogout" type="button">Sign out</button>
+        </div>
+        <div class="retention-chip" id="retentionLabel">Logs retained for 30 days</div>
       </div>
     </aside>
 
-    <div class="workspace">
+    <div class="main-column">
       <header class="topbar">
-        <div class="page-heading">
-          <span class="eyebrow">SECURITY OPERATIONS CENTER</span>
-          <h1 id="pageTitle">Overview</h1>
-          <p class="subtitle" id="pageSubtitle">Live posture and detection activity</p>
+        <div class="topbar-left">
+          <button class="btn btn-ghost mobile-menu-btn" id="btnMobileMenu" type="button" aria-label="Open navigation">☰</button>
+          <div class="topbar-title">
+            <h1 id="pageTitle">SOC Command Center</h1>
+            <p id="pageSubtitle" class="panel-subtitle">Executive posture, live threat pulse, and priority incidents</p>
+          </div>
         </div>
-        <div class="topbar-controls">
-          <div class="ws-pill" id="wsStatus">
-            <span class="dot"></span>
-            <span id="wsText">Connecting...</span>
+        <div class="topbar-actions">
+          <select id="globalTimeRange" class="input-ctrl time-picker" aria-label="Global Splunk Time Range">
+            <option value="900">Last 15 minutes</option>
+            <option value="3600">Last 1 hour</option>
+            <option value="21600">Last 6 hours</option>
+            <option value="86400" selected>Last 24 hours</option>
+            <option value="604800">Last 7 days</option>
+            <option value="">All Time</option>
+          </select>
+          <span class="status-pill" id="wsStatus"><span class="live-dot"></span><span id="wsText">Connecting</span></span>
+          <span class="status-pill" id="sensorPill"><span class="live-dot"></span><span id="sensorText">Sensor: Standby</span></span>
+          <span class="active-role-badge role-tier1" id="activeRoleBadge">TIER-1</span>
+          <div class="role-switcher" id="roleSwitcher" role="group" aria-label="Switch SOC Analyst Role">
+            <button class="role-btn active" data-role="tier1" type="button">Tier-1</button>
+            <button class="role-btn" data-role="tier2" type="button">Tier-2</button>
+            <button class="role-btn" data-role="tier3" type="button">Tier-3</button>
           </div>
-          <div class="ws-pill" id="sensorPill">
-            <span class="dot"></span>
-            <span id="sensorText">Sensor: Checking</span>
-          </div>
-          <div class="role-switcher" id="roleSwitcher" role="group" aria-label="Local explanation preview, not access control">
-            <span class="role-switcher-label">View</span>
-            <button class="role-btn active" data-role="tier1">Tier-1</button>
-            <button class="role-btn" data-role="tier2">Tier-2</button>
-            <button class="role-btn" data-role="tier3">Tier-3</button>
-          </div>
-          <div class="user-identity hidden" id="userIdentity">
-            <span id="userIdentityName"></span>
-            <span class="role-badge" id="userIdentityRole"></span>
-            <button class="btn btn-ghost btn-xs" id="btnLogout">Sign out</button>
-          </div>
+          <button class="btn btn-ghost btn-sm" id="btnPauseLive" type="button">Pause Feed</button>
         </div>
       </header>
 
       <section class="security-notice" role="status">
-        <span class="security-notice-icon" aria-hidden="true">!</span>
         <div>
-          <strong id="securityNoticeTitle">Local-only preview · Authentication is not configured</strong>
-          <p id="securityNoticeText">The role selector changes explanation detail only; it grants no permissions. Network access requires server-side identity, authorization, and TLS.</p>
+          <strong id="securityNoticeTitle">Local SOC Workbench</strong>
+          <span id="securityNoticeText">Role preview switches Tier-1/2/3 XAI perspectives. Production deployments enforce Microsoft Entra OIDC roles server-side.</span>
         </div>
-        <span class="readiness-badge" id="readinessHeader">Production readiness: checking</span>
+        <span class="deployment-tag" id="deploymentLabel">LOCAL WORKBENCH</span>
       </section>
+
       <section class="runtime-alert hidden" id="runtimeError" role="alert"></section>
+
       <section class="role-banner" id="roleBanner">
-        <strong>Tier-1 explanation view</strong> — Prioritized triage, top-three plain-language evidence drivers, and escalation guidance.
+        <strong>Tier-1 Triage View</strong> — Prioritized alert queue, top-3 plain-language TreeSHAP evidence drivers, and escalation guidance.
       </section>
+
+      <div class="kpi-strip" id="kpiStrip">
+        <div class="kpi-card">
+          <span class="kpi-label">Flows Analyzed (24h)</span>
+          <strong class="kpi-value" id="kpiTotal">—</strong>
+          <span class="kpi-sub">6-layer unified decisions</span>
+        </div>
+        <div class="kpi-card kpi-warn">
+          <span class="kpi-label">Threat Detections</span>
+          <strong class="kpi-value" id="kpiAlerts">—</strong>
+          <span class="kpi-sub">non-benign alerts</span>
+        </div>
+        <div class="kpi-card kpi-crit">
+          <span class="kpi-label">Critical / High</span>
+          <strong class="kpi-value" id="kpiCritical">—</strong>
+          <span class="kpi-sub">immediate triage queue</span>
+        </div>
+        <div class="kpi-card kpi-purple">
+          <span class="kpi-label">Anomaly Candidates</span>
+          <strong class="kpi-value" id="kpiAnomalies">—</strong>
+          <span class="kpi-sub">behavioral / zero-day</span>
+        </div>
+        <div class="kpi-card kpi-ok">
+          <span class="kpi-label">Active IPS Rules</span>
+          <strong class="kpi-value" id="kpiRules">—</strong>
+          <span class="kpi-sub">enforced ml_dynamic</span>
+        </div>
+        <div class="kpi-card kpi-cyan">
+          <span class="kpi-label">Avg Fusion Latency</span>
+          <strong class="kpi-value" id="kpiLatency">—</strong>
+          <span class="kpi-sub">Suricata + ML decision</span>
+        </div>
+      </div>
 
       <main class="content-area">
+        <!-- 1. COMMAND CENTER -->
         <section class="tab-section" id="tab-overview">
-          <div class="kpi-grid" id="kpiGrid">
-            <div class="kpi-card"><span class="kpi-label">Decision records · last 24h</span><strong class="kpi-value" id="kpiTotal">0</strong></div>
-            <div class="kpi-card kpi-warn"><span class="kpi-label">Threat candidates · 24h</span><strong class="kpi-value" id="kpiAlerts">0</strong></div>
-            <div class="kpi-card kpi-crit"><span class="kpi-label">High / Critical · 24h</span><strong class="kpi-value" id="kpiCritical">0</strong></div>
-            <div class="kpi-card"><span class="kpi-label">Anomaly reviews · 24h</span><strong class="kpi-value" id="kpiAnomalies">0</strong></div>
-            <div class="kpi-card kpi-ok"><span class="kpi-label">Active IPS rules</span><strong class="kpi-value" id="kpiRules">0</strong></div>
-            <div class="kpi-card"><span class="kpi-label">Avg fusion latency · 24h</span><strong class="kpi-value" id="kpiLatency">0 ms</strong></div>
-          </div>
-
-          <div class="charts-row-2">
-            <div class="panel chart-panel">
-              <div class="panel-header"><div><h2>Decision Activity</h2><p class="panel-subtitle">Stored benign and non-benign records</p></div></div>
-              <canvas id="chartTimeline" class="timeline-canvas"></canvas>
+          <div class="overview-grid">
+            <div class="panel chart-panel span-8">
+              <div class="panel-header">
+                <div>
+                  <h2>Live Detection Pulse</h2>
+                  <p class="panel-subtitle">Chronological benign vs threat decisions across recent network traffic</p>
+                </div>
+                <button class="btn btn-ghost btn-xs" data-open-tab="alerts" type="button">Inspect Stream →</button>
+              </div>
+              <div class="chart-box chart-box-lg"><canvas id="chartTimeline"></canvas></div>
             </div>
-            <div class="panel chart-panel">
-              <div class="panel-header"><div><h2>Severity Distribution</h2><p class="panel-subtitle">Last 24 hours · severity is not probability</p></div></div>
-              <div class="donut-wrap">
-                <canvas id="chartSeverity" class="donut-canvas" width="156" height="156"></canvas>
-                <div id="severityLegend" class="legend-list"></div>
+
+            <div class="panel chart-panel span-4">
+              <div class="panel-header">
+                <div>
+                  <h2>SOC Posture Index</h2>
+                  <p class="panel-subtitle">Live risk-weighted resilience score</p>
+                </div>
+              </div>
+              <div class="posture-wrap">
+                <canvas id="chartPosture"></canvas>
+                <div class="posture-meta" id="postureSummary">Evaluating posture...</div>
               </div>
             </div>
-          </div>
 
-          <div class="panel overview-note">
-            <div class="overview-note-icon">i</div>
-            <div>
-              <strong>Evidence-first triage</strong>
-              <p>ML-only detections and behavioral anomalies are review candidates, not confirmed attacks. Use Live Alerts to inspect evidence; use All Logs for persistent history.</p>
+            <div class="panel chart-panel span-7">
+              <div class="panel-header">
+                <div>
+                  <h2>Global Threat Origins</h2>
+                  <p class="panel-subtitle">External threat sources targeting protected SOC perimeter</p>
+                </div>
+                <button class="btn btn-ghost btn-xs" data-open-tab="threatmap" type="button">Full Map &amp; Topology →</button>
+              </div>
+              <div class="threat-map-box" id="miniThreatMap"></div>
             </div>
-            <button class="btn btn-ghost" data-open-tab="alerts">Open Live Alerts</button>
+
+            <div class="panel chart-panel span-5">
+              <div class="panel-header">
+                <div>
+                  <h2>Severity Distribution</h2>
+                  <p class="panel-subtitle">Breakdown across Critical, High, Medium, and Info</p>
+                </div>
+              </div>
+              <div class="donut-layout">
+                <canvas id="chartSeverity"></canvas>
+                <div class="donut-legend" id="severityLegend"></div>
+              </div>
+            </div>
+
+            <div class="panel span-8">
+              <div class="panel-header">
+                <div>
+                  <h2>Priority Recent Incidents</h2>
+                  <p class="panel-subtitle">Click any incident to open its Role-Aware XAI Evidence Inspector</p>
+                </div>
+                <button class="btn btn-ghost btn-xs" data-open-tab="alerts" type="button">Open Queue →</button>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Time</th>
+                      <th>Severity</th>
+                      <th>Verdict &amp; Class</th>
+                      <th>Source → Destination</th>
+                      <th>Risk</th>
+                    </tr>
+                  </thead>
+                  <tbody id="recentIncidentsBody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="panel span-4" id="roleWorkflowCard">
+              <div class="panel-header">
+                <div>
+                  <h2>Role Playbook</h2>
+                  <p class="panel-subtitle">Tailored guidance for active analyst tier</p>
+                </div>
+              </div>
+              <div id="roleWorkflowBody" class="workflow-list"></div>
+            </div>
           </div>
         </section>
 
-        <section class="tab-section hidden" id="tab-alerts">
-          <div class="main-layout">
-            <section class="panel">
-              <div class="panel-header">
+        <!-- 1B. SPLUNK SEARCH & REPORTING (SPL) -->
+        <section class="tab-section hidden" id="tab-spl">
+          <div class="panel spl-bar-panel">
+            <form class="spl-search-form" id="splForm">
+              <div class="spl-input-wrap">
+                <span class="spl-prompt">SPL &gt;</span>
+                <input type="text" id="splInput" class="spl-input mono" value="index=nidps verdict!=BENIGN" placeholder="index=nidps verdict!=BENIGN | stats count max(risk_score) by src_ip" aria-label="SPL Query" />
+              </div>
+              <button class="btn btn-spl-run" id="btnRunSpl" type="submit">Search</button>
+            </form>
+            <div class="spl-saved-bar">
+              <span class="muted" style="font-size:11.5px;">Saved Searches:</span>
+              <button class="btn btn-ghost btn-xs spl-preset" data-spl="index=nidps verdict!=BENIGN" type="button">All Notable Threats</button>
+              <button class="btn btn-ghost btn-xs spl-preset" data-spl="index=nidps verdict!=BENIGN | stats count max(risk_score) by src_ip" type="button">Top Attacking IPs</button>
+              <button class="btn btn-ghost btn-xs spl-preset" data-spl="index=nidps verdict!=BENIGN | top canonical_attack_class" type="button">Attack Classes</button>
+              <button class="btn btn-ghost btn-xs spl-preset" data-spl="index=nidps verdict!=BENIGN | top dst_port" type="button">Targeted Ports</button>
+              <button class="btn btn-ghost btn-xs spl-preset" data-spl="index=nidps severity=CRITICAL" type="button">Critical Only</button>
+              <button class="btn btn-ghost btn-xs spl-preset" data-spl="index=nidps verdict=ZERO_DAY_SUSPECT" type="button">Behavioral Anomalies</button>
+            </div>
+            <div class="spl-meta-bar">
+              <span class="mono" id="splExecMeta">Ready — enter an SPL query and click Search</span>
+              <div class="spl-mode-tabs">
+                <button class="btn btn-chip btn-xs active" id="splTabEvents" type="button">Events (<span id="splEventsCount">0</span>)</button>
+                <button class="btn btn-chip btn-xs" id="splTabStats" type="button">Statistics (<span id="splStatsCount">0</span>)</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel" style="margin-bottom:14px;">
+            <div class="chart-box" style="height:125px;"><canvas id="chartSplTimeline"></canvas></div>
+          </div>
+
+          <div class="spl-workspace">
+            <aside class="panel spl-fields-sidebar">
+              <div class="panel-header" style="margin-bottom:8px;">
                 <div>
-                  <h2>Live Alert Queue</h2>
-                  <p class="panel-subtitle">ML-only and anomaly outputs remain unconfirmed until reviewed</p>
-                </div>
-                <div class="filters">
-                  <button class="toggle-pill active" id="btnThreatsOnly" aria-pressed="true" title="Show non-benign decisions only">Candidates only</button>
-                  <button class="toggle-pill" id="btnPauseLive" title="Pause auto-refresh while inspecting">Pause Feed</button>
-                  <input type="search" id="searchInput" placeholder="Search IP, class, verdict..." />
-                  <select id="severityFilter">
-                    <option value="">All Severities</option>
-                    <option value="CRITICAL">CRITICAL</option>
-                    <option value="HIGH">HIGH</option>
-                    <option value="MEDIUM">MEDIUM</option>
-                    <option value="INFO">INFO</option>
-                  </select>
-                  <select id="verdictFilter">
-                    <option value="">All Verdicts</option>
-                    <option value="DUAL_CONFIRMED_ATTACK">DUAL_CONFIRMED_ATTACK</option>
-                    <option value="ML_EVASION_ATTACK">ML-only candidate</option>
-                    <option value="PAYLOAD_SIGNATURE_ALERT">PAYLOAD_SIGNATURE_ALERT</option>
-                    <option value="ZERO_DAY_SUSPECT">Behavioral anomaly candidate</option>
-                    <option value="CONFIRMED_BLOCKED_ATTACK">CONFIRMED_BLOCKED_ATTACK</option>
-                    <option value="BENIGN">BENIGN</option>
-                  </select>
+                  <h2>Interesting Fields</h2>
+                  <p class="panel-subtitle">Click a value to filter SPL</p>
                 </div>
               </div>
-              <div class="table-wrap">
-                <table class="alerts-table">
-                  <thead><tr><th>Time</th><th>Severity</th><th>Verdict / Class</th><th>Source → Dest</th><th>Risk</th><th>Hits</th><th>XAI</th></tr></thead>
-                  <tbody id="alertsBody"><tr><td colspan="7" class="empty-cell">Waiting for live network traffic...</td></tr></tbody>
+              <div id="splFieldsList" class="spl-fields-list"></div>
+            </aside>
+
+            <section class="panel spl-results-panel">
+              <div id="splEventsWrap" class="table-wrap table-tall">
+                <table class="data-table">
+                  <thead>
+                    <tr><th>Time</th><th>Severity</th><th>Notable Event</th><th>Flow</th><th>Risk</th><th>Action</th></tr>
+                  </thead>
+                  <tbody id="splEventsBody"></tbody>
+                </table>
+              </div>
+              <div id="splStatsWrap" class="table-wrap table-tall hidden">
+                <table class="data-table">
+                  <thead id="splStatsHead"></thead>
+                  <tbody id="splStatsBody"></tbody>
                 </table>
               </div>
             </section>
-            <aside class="panel inspector-panel">
-              <div class="panel-header">
-                <h2>Evidence Inspector</h2>
-                <span class="role-badge" id="activeRoleBadge">TIER-1</span>
-              </div>
-              <div id="inspectorContent" class="inspector-body">
-                <p class="muted">Select a decision to inspect ML, Suricata, and XAI evidence.</p>
-              </div>
-            </aside>
           </div>
         </section>
 
-        <section class="tab-section hidden" id="tab-logs">
-          <section class="panel">
-            <div class="panel-header logs-header">
-              <div>
-                <h2>Unified System Log</h2>
-                <p class="panel-subtitle">Decision history + raw Suricata EVE + Defense Guard system events · retained for <strong id="logsRetentionDays">30 days</strong></p>
-              </div>
-              <div class="logs-total" id="logsPageSummary">Loading log index…</div>
-            </div>
-            <div class="filters logs-filters">
-              <input type="search" id="logsSearch" placeholder="Search source, event, flow, IP or message..." />
-              <select id="logsCategory">
-                <option value="">All log sources</option>
-                <option value="decision">Fused decisions</option>
-                <option value="network">Suricata network events</option>
-                <option value="system">System &amp; audit events</option>
-              </select>
-              <select id="logsLevel">
-                <option value="">All levels</option>
+        <!-- 2. LIVE ALERT STREAM & XAI -->
+        <section class="tab-section hidden" id="tab-alerts">
+          <div class="panel toolbar-panel">
+            <div class="toolbar-controls">
+              <input type="search" id="searchInput" class="input-ctrl" placeholder="Search IP, attack class, or verdict..." aria-label="Search alerts" />
+              <select id="severityFilter" class="input-ctrl" aria-label="Filter by severity">
+                <option value="">All Severities</option>
                 <option value="CRITICAL">CRITICAL</option>
-                <option value="ERROR">ERROR</option>
-                <option value="WARNING">WARNING</option>
                 <option value="HIGH">HIGH</option>
                 <option value="MEDIUM">MEDIUM</option>
                 <option value="INFO">INFO</option>
               </select>
-              <select id="logsPageSize" aria-label="Rows per page">
-                <option value="25">25 rows</option>
-                <option value="50" selected>50 rows</option>
-                <option value="100">100 rows</option>
-                <option value="200">200 rows</option>
+              <select id="verdictFilter" class="input-ctrl" aria-label="Filter by verdict">
+                <option value="">All Verdicts</option>
+                <option value="DUAL_CONFIRMED_ATTACK">DUAL_CONFIRMED_ATTACK</option>
+                <option value="CONFIRMED_BLOCKED_ATTACK">CONFIRMED_BLOCKED_ATTACK</option>
+                <option value="ML_EVASION_ATTACK">ML_EVASION_ATTACK</option>
+                <option value="ZERO_DAY_SUSPECT">ZERO_DAY_SUSPECT</option>
+                <option value="SIGNATURE_WITH_ANOMALY">SIGNATURE_WITH_ANOMALY</option>
+                <option value="PAYLOAD_SIGNATURE_ALERT">PAYLOAD_SIGNATURE_ALERT</option>
+                <option value="BENIGN">BENIGN</option>
               </select>
-              <button class="btn btn-ghost" id="btnRefreshLogs">Refresh</button>
+              <select id="protoFilter" class="input-ctrl" aria-label="Filter by protocol">
+                <option value="">All Protocols</option>
+                <option value="TCP">TCP</option>
+                <option value="UDP">UDP</option>
+                <option value="ICMP">ICMP</option>
+              </select>
+              <button class="btn btn-chip active" id="btnThreatsOnly" type="button" aria-pressed="true">Threats only</button>
+              <a class="btn btn-ghost btn-sm" id="alertsExportLink" href="/api/alerts/export.csv?threats_only=true">Export CSV</a>
             </div>
-            <div class="table-wrap logs-table-wrap">
-              <table class="alerts-table">
-                <thead><tr><th>Time</th><th>Type</th><th>Level</th><th>Source</th><th>Event</th><th>Message</th><th>Details</th></tr></thead>
-                <tbody id="logsBody"><tr><td colspan="7" class="empty-cell">Loading saved logs…</td></tr></tbody>
+          </div>
+
+          <div class="split-workspace">
+            <section class="panel split-master">
+              <div class="panel-header">
+                <div>
+                  <h2>Unified Alert Stream</h2>
+                  <p class="panel-subtitle">Click a row to inspect TreeSHAP attributions and response options</p>
+                </div>
+              </div>
+              <div class="table-wrap table-tall">
+                <table class="data-table" id="alertsTable">
+                  <thead>
+                    <tr>
+                      <th>Time</th>
+                      <th>Severity</th>
+                      <th>Verdict &amp; Class</th>
+                      <th>Flow (Src → Dst)</th>
+                      <th>Risk</th>
+                      <th>Hits</th>
+                      <th>XAI</th>
+                    </tr>
+                  </thead>
+                  <tbody id="alertsBody"></tbody>
+                </table>
+              </div>
+            </section>
+
+            <section class="panel split-detail sticky-inspector" id="evidencePanel">
+              <div class="panel-header">
+                <div>
+                  <h2>Role-Aware XAI Inspector</h2>
+                  <p class="panel-subtitle">Dynamic view synced to active analyst role</p>
+                </div>
+              </div>
+              <div id="inspectorContent" class="inspector-body">
+                <div class="empty-inspector">Select any alert from the stream to inspect Suricata vs ML evidence, TreeSHAP drivers, MITRE mapping, and IPS enforcement templates.</div>
+              </div>
+            </section>
+          </div>
+        </section>
+
+        <!-- 3. THREAT MAP & NETWORK TOPOLOGY -->
+        <section class="tab-section hidden" id="tab-threatmap">
+          <div class="overview-grid">
+            <section class="panel span-12">
+              <div class="panel-header">
+                <div>
+                  <h2>Global Cyber Threat Map</h2>
+                  <p class="panel-subtitle">Deterministic RIR geo-classification of live attacking sources targeting Protected HOME_NET</p>
+                </div>
+                <div class="map-stats-bar" id="mapStatsBar"></div>
+              </div>
+              <div class="threat-map-box threat-map-full" id="fullThreatMap"></div>
+            </section>
+
+            <section class="panel span-7">
+              <div class="panel-header">
+                <div>
+                  <h2>Live Network Topology Graph</h2>
+                  <p class="panel-subtitle">Host-to-host communication edges colored by peak severity</p>
+                </div>
+                <span class="mono muted" id="topologyStats">0 edges</span>
+              </div>
+              <div class="topology-box"><canvas id="topologyCanvas"></canvas></div>
+            </section>
+
+            <section class="panel span-5">
+              <div class="panel-header">
+                <div>
+                  <h2>Observed Threat Origins</h2>
+                  <p class="panel-subtitle">Click an IP to filter the Alert Queue</p>
+                </div>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Source IP</th>
+                      <th>Region</th>
+                      <th>Hits</th>
+                      <th>Risk</th>
+                      <th>Severity</th>
+                    </tr>
+                  </thead>
+                  <tbody id="threatOriginsBody"></tbody>
+                </table>
+              </div>
+            </section>
+          </div>
+        </section>
+
+        <!-- 4. THREAT ANALYTICS -->
+        <section class="tab-section hidden" id="tab-analytics">
+          <div class="overview-grid">
+            <div class="panel chart-panel span-6">
+              <div class="panel-header"><div><h2>Fusion Verdict Breakdown</h2><p class="panel-subtitle">Decision distribution across Layer 4 fusion matrix</p></div></div>
+              <div id="verdictBars" class="hbar-list"></div>
+            </div>
+            <div class="panel chart-panel span-6">
+              <div class="panel-header"><div><h2>Attack Class Distribution</h2><p class="panel-subtitle">Canonical ML + Suricata attack categories</p></div></div>
+              <div id="classBars" class="hbar-list"></div>
+            </div>
+            <div class="panel chart-panel span-6">
+              <div class="panel-header"><div><h2>Protocol Telemetry Mix</h2><p class="panel-subtitle">Total flows vs threat detections by protocol</p></div></div>
+              <div class="chart-box"><canvas id="chartProtocol"></canvas></div>
+              <div class="donut-legend" id="protocolLegend"></div>
+            </div>
+            <div class="panel chart-panel span-6">
+              <div class="panel-header"><div><h2>Risk Score Histogram</h2><p class="panel-subtitle">Distribution of unified risk scores (0–100)</p></div></div>
+              <div class="chart-box"><canvas id="chartRiskHist"></canvas></div>
+            </div>
+            <div class="panel span-6">
+              <div class="panel-header"><div><h2>Top Attacking Source IPs</h2><p class="panel-subtitle">Click any IP to inspect its alerts</p></div></div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead><tr><th>Source IP</th><th>Hits</th><th>Max Risk</th><th>Top Verdict</th></tr></thead>
+                  <tbody id="topIpsBody"></tbody>
+                </table>
+              </div>
+            </div>
+            <div class="panel span-6">
+              <div class="panel-header"><div><h2>Top Targeted Ports &amp; Services</h2><p class="panel-subtitle">Most frequently targeted destination ports</p></div></div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead><tr><th>Port</th><th>Protocol</th><th>Hits</th><th>Peak Severity</th></tr></thead>
+                  <tbody id="topPortsBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 5. MITRE ATT&CK MATRIX -->
+        <section class="tab-section hidden" id="tab-mitre">
+          <section class="panel" style="margin-bottom:16px;">
+            <div class="panel-header">
+              <div>
+                <h2>MITRE ATT&amp;CK Enterprise Coverage Matrix</h2>
+                <p class="panel-subtitle">Highlighted tactics and techniques mapped from live detections (investigation aid)</p>
+              </div>
+            </div>
+            <div id="mitreMatrixGrid" class="mitre-matrix-grid"></div>
+          </section>
+          <section class="panel">
+            <div class="panel-header">
+              <div>
+                <h2>Observed Techniques Detail</h2>
+                <p class="panel-subtitle">Aggregated technique frequency and peak severity</p>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Technique ID</th><th>Name</th><th>Tactic</th><th>Detections</th><th>Peak Severity</th></tr></thead>
+                <tbody id="mitreBody"></tbody>
               </table>
+            </div>
+          </section>
+        </section>
+
+        <!-- 6. LIVE NETWORK LOGS -->
+        <section class="tab-section hidden" id="tab-logs">
+          <section class="panel">
+            <div class="panel-header">
+              <div>
+                <h2>Live Network Logs</h2>
+                <p class="panel-subtitle">Real-time Suricata network flow &amp; alert events (live traffic only)</p>
+              </div>
+              <div class="header-actions">
+                <span class="chip mono" id="logsRetentionDays">30 days</span>
+                <button class="btn btn-ghost btn-sm" id="btnRefreshLogs" type="button">Refresh</button>
+              </div>
+            </div>
+            <div class="toolbar-controls" style="margin-bottom:12px;">
+              <input type="hidden" id="logsCategory" value="network" />
+              <select id="logsLevel" class="input-ctrl" aria-label="Log level">
+                <option value="">All Levels</option>
+                <option value="CRITICAL">CRITICAL</option>
+                <option value="WARNING">WARNING</option>
+                <option value="ERROR">ERROR</option>
+                <option value="INFO">INFO</option>
+              </select>
+              <input type="search" id="logsSearch" class="input-ctrl" placeholder="Search log messages, IPs, events..." aria-label="Search logs" />
+              <select id="logsPageSize" class="input-ctrl" aria-label="Page size">
+                <option value="25">25 / page</option>
+                <option value="50" selected>50 / page</option>
+                <option value="100">100 / page</option>
+              </select>
             </div>
             <div class="logs-pagination">
-              <span class="muted" id="logsPageStatus">Page 1</span>
-              <div>
-                <button class="btn btn-ghost" id="btnLogsPrev" disabled>Previous</button>
-                <button class="btn btn-ghost" id="btnLogsNext" disabled>Next</button>
+              <span class="muted" id="logsPageSummary">0 saved records</span>
+              <div class="header-actions">
+                <span class="muted mono" id="logsPageStatus">Page 1 of 1</span>
+                <button class="btn btn-ghost btn-xs" id="btnLogsPrev" type="button">← Prev</button>
+                <button class="btn btn-ghost btn-xs" id="btnLogsNext" type="button">Next →</button>
               </div>
             </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr><th>Time</th><th>Proto</th><th>Flow (Src → Dst)</th><th>Event</th><th>AI Label / Suricata Signature</th><th>Metrics</th><th>JSON</th></tr>
+                </thead>
+                <tbody id="logsBody"></tbody>
+              </table>
+            </div>
           </section>
-          <section class="panel logs-detail hidden" id="logDetailPanel">
+          <section class="panel logs-detail hidden" id="logDetailPanel" style="margin-top:16px;">
             <div class="panel-header">
               <div><h2 id="logDetailTitle">Log details</h2><p class="panel-subtitle" id="logDetailMeta"></p></div>
-              <button class="btn btn-ghost" id="btnCloseLogDetail">Close</button>
+              <button class="btn btn-ghost btn-xs" id="btnCloseLogDetail" type="button">Close</button>
             </div>
-            <pre class="code-block log-detail-json" id="logDetailBody"></pre>
+            <pre id="logDetailBody" class="code-block"></pre>
           </section>
         </section>
 
-        <section class="tab-section hidden" id="tab-analytics">
-          <div class="charts-row-2">
-            <div class="panel"><div class="panel-header"><h2>Fusion Verdict Breakdown</h2></div><div id="verdictBars" class="hbar-list"></div></div>
-            <div class="panel"><div class="panel-header"><h2>Attack Class Distribution</h2></div><div id="classBars" class="hbar-list"></div></div>
-          </div>
-          <div class="charts-row-2">
-            <div class="panel">
-              <div class="panel-header"><h2>Top Source IPs</h2></div>
-              <div class="table-wrap"><table class="alerts-table"><thead><tr><th>Source IP</th><th>Hits</th><th>Max Risk</th><th>Top Verdict</th></tr></thead><tbody id="topIpsBody"><tr><td colspan="4" class="empty-cell">No sources recorded yet.</td></tr></tbody></table></div>
-            </div>
-            <div class="panel">
-              <div class="panel-header"><h2>Top Destination Ports</h2></div>
-              <div class="table-wrap"><table class="alerts-table"><thead><tr><th>Port</th><th>Protocol</th><th>Hits</th><th>Max Severity</th></tr></thead><tbody id="topPortsBody"><tr><td colspan="4" class="empty-cell">No ports recorded yet.</td></tr></tbody></table></div>
-            </div>
-          </div>
-        </section>
-
-        <section class="tab-section hidden" id="tab-mitre">
-          <div class="panel">
-            <div class="panel-header"><div><h2>MITRE ATT&amp;CK Coverage</h2><p class="panel-subtitle">Technique mapping is an investigation aid, not proof of adversary activity.</p></div></div>
-            <div class="table-wrap">
-              <table class="alerts-table">
-                <thead><tr><th>Technique ID</th><th>Technique Name</th><th>Tactic</th><th>Detections</th><th>Max Severity</th></tr></thead>
-                <tbody id="mitreBody"><tr><td colspan="5" class="empty-cell">No MITRE ATT&amp;CK detections yet.</td></tr></tbody>
-              </table>
-            </div>
-          </div>
-        </section>
-
+        <!-- 7. IPS ENFORCEMENT -->
         <section class="tab-section hidden" id="tab-rules">
-          <div class="panel">
-            <div class="panel-header"><div><h2>Dynamic IPS Rules</h2><p class="panel-subtitle">Rule changes require authenticated server-side authorization.</p></div><button class="btn btn-ghost" id="btnRefreshRules">Refresh</button></div>
+          <section class="panel">
+            <div class="panel-header">
+              <div>
+                <h2>Dynamic IPS Enforcement Rules</h2>
+                <p class="panel-subtitle">Suricata ml_dynamic.rules (SID 9001000–9001099) with server-side RBAC &amp; allowlist protection</p>
+              </div>
+              <button class="btn btn-ghost btn-sm" id="btnRefreshRules" type="button">Refresh</button>
+            </div>
+            <div class="allowlist-bar" id="allowlistChips"></div>
             <div class="table-wrap">
-              <table class="alerts-table">
-                <thead><tr><th>SID</th><th>Blocked IP</th><th>Status</th><th>Approved By</th><th>Rule</th><th>Action</th></tr></thead>
-                <tbody id="rulesBody"><tr><td colspan="6" class="empty-cell">No dynamic IPS rules enforced yet.</td></tr></tbody>
+              <table class="data-table">
+                <thead><tr><th>SID</th><th>Target IP</th><th>Status</th><th>Approved By</th><th>Suricata Rule</th><th>Action</th></tr></thead>
+                <tbody id="rulesBody"></tbody>
               </table>
             </div>
-          </div>
+          </section>
         </section>
 
+        <!-- 8. NETWORK SENSOR -->
         <section class="tab-section hidden" id="tab-sensor">
-          <div class="panel">
+          <section class="panel" style="margin-bottom:16px;">
             <div class="panel-header">
-              <div><h2>Suricata Network Sensor</h2><p class="panel-subtitle">Live capture status and protected network assets</p></div>
-              <div class="action-row">
-                <button class="btn btn-ok admin-action" id="btnStartSensor" hidden>Start Sensor</button>
-                <button class="btn btn-danger admin-action" id="btnStopSensor" hidden>Stop Sensor</button>
+              <div>
+                <h2>Suricata Live Network Sensor</h2>
+                <p class="panel-subtitle">Control live Npcap packet capture and inspect sensor status</p>
+              </div>
+              <div class="header-actions">
+                <input type="text" id="sensorInterface" class="input-ctrl" value="auto" style="width:140px;" aria-label="Capture interface" />
+                <button class="btn btn-ok btn-sm admin-action" id="btnStartSensor" type="button">Start Live Capture</button>
+                <button class="btn btn-danger btn-sm admin-action" id="btnStopSensor" type="button">Stop Capture</button>
               </div>
             </div>
-            <p class="muted" id="sensorDetailText">Sensor status will appear here. Windows Npcap live capture may require Administrator PowerShell.</p>
-            <div class="panel-subsection"><h3>Protected Allowlist</h3><div id="allowlistChips" class="chips-wrap"></div></div>
-          </div>
+            <p class="muted" id="sensorDetailText">Suricata sensor ready.</p>
+          </section>
+          <div class="sensor-grid" id="sensorTelemetryGrid"></div>
         </section>
 
+        <!-- 9. ANALYST FEEDBACK -->
         <section class="tab-section hidden" id="tab-feedback">
-          <div class="panel">
+          <section class="panel">
             <div class="panel-header">
-              <div><h2>Verified Analyst Feedback</h2><p class="panel-subtitle">Labels are kept separate from model predictions for offline retraining.</p></div>
-              <div class="action-row">
-                <a class="btn btn-primary" href="/api/feedback/export" download="verified_nidps_feedback.json">Export Verified JSON</a>
-                <button class="btn btn-ghost" id="btnRefreshFeedback">Refresh</button>
+              <div>
+                <h2>Analyst Feedback &amp; Retraining Queue</h2>
+                <p class="panel-subtitle">Verified labels kept isolated from model predictions for safe offline retraining</p>
+              </div>
+              <div class="header-actions">
+                <button class="btn btn-ghost btn-sm" id="btnRefreshFeedback" type="button">Refresh</button>
+                <a class="btn btn-primary btn-sm" href="/api/feedback/export">Export Verified JSON</a>
               </div>
             </div>
+            <div class="feedback-stats" id="feedbackStats"></div>
             <div class="table-wrap">
-              <table class="alerts-table">
+              <table class="data-table">
                 <thead><tr><th>ID</th><th>Flow ID</th><th>Verified Label</th><th>Analyst Role</th><th>Notes</th></tr></thead>
-                <tbody id="feedbackBody"><tr><td colspan="5" class="empty-cell">No analyst feedback submitted yet.</td></tr></tbody>
+                <tbody id="feedbackBody"></tbody>
               </table>
             </div>
-          </div>
+          </section>
         </section>
 
+        <!-- 10. 6-LAYER PIPELINE & HEALTH -->
         <section class="tab-section hidden" id="tab-health">
-          <div class="panel readiness-panel">
+          <section class="panel" style="margin-bottom:16px;">
             <div class="panel-header">
-              <div><h2>Production Readiness</h2><p class="panel-subtitle">Evidence-based gates, not a certification or AI-generated score.</p></div>
-              <span class="readiness-badge readiness-blocked" id="readinessStatus">Checking</span>
+              <div>
+                <h2>6-Layer Real-Time Architecture Telemetry</h2>
+                <p class="panel-subtitle">Suricata → Redis Streams → ML Inference → Decision Fusion → Role-Aware XAI → SIEM</p>
+              </div>
+              <button class="btn btn-ghost btn-sm" id="btnRefreshHealth" type="button">Refresh</button>
             </div>
-            <div id="readinessChecks" class="readiness-checks"></div>
-          </div>
-          <div class="panel">
-            <div class="panel-header"><div><h2>Runtime Health</h2><p class="panel-subtitle">Service status is separate from production readiness.</p></div><button class="btn btn-ghost" id="btnRefreshHealth">Refresh</button></div>
+            <div class="pipeline-flow" id="pipelineFlowStrip"></div>
             <div class="table-wrap">
-              <table class="alerts-table"><thead><tr><th>Layer</th><th>Component</th><th>Status</th><th>Live Metrics</th></tr></thead><tbody id="healthTableBody"></tbody></table>
+              <table class="data-table">
+                <thead><tr><th>Layer</th><th>Component</th><th>State</th><th>Live Telemetry</th></tr></thead>
+                <tbody id="healthTableBody"></tbody>
+              </table>
             </div>
-          </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-header">
+              <div>
+                <h2 id="readinessHeader">Production readiness: NOT VERIFIED</h2>
+                <p class="panel-subtitle">Evidence-based security, backup, broker durability, and model release gates</p>
+              </div>
+              <span class="readiness-pill readiness-blocked" id="readinessStatus">NOT VERIFIED</span>
+            </div>
+            <div class="readiness-grid" id="readinessChecks"></div>
+          </section>
         </section>
       </main>
-      <footer class="workspace-footer">Defense Guard · Local monitoring preview · Risk score is not attack probability</footer>
     </div>
   </div>
 
-  <div id="toast" class="toast hidden"></div>
-  <script src="/static/app.js"></script>
+  <div id="toast" class="toast hidden" role="status"></div>
+  <script src="/static/app.js?v=6"></script>
 </body>
 </html>

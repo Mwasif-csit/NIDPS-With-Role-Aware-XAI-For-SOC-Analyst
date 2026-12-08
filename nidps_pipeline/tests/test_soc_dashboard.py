@@ -528,7 +528,55 @@ class TestSOCDashboard(unittest.TestCase):
         self.assertIn("top_source_ips", ana)
         self.assertIn("top_target_ports", ana)
         self.assertIn("mitre_breakdown", ana)
+        self.assertIn("protocol_breakdown", ana)
+        self.assertIn("network_edges", ana)
+        self.assertIn("threat_origins", ana)
+        self.assertIn("risk_histogram", ana)
+        self.assertIn("posture_score", ana)
+        self.assertIn("recent_incidents", ana)
         self.assertGreater(len(ana["timeline"]), 0)
+        self.assertGreater(len(ana["protocol_breakdown"]), 0)
+        self.assertGreater(len(ana["network_edges"]), 0)
+        self.assertTrue(0 <= ana["posture_score"] <= 100)
+
+        r_proto = self.client.get("/api/alerts?proto=TCP")
+        self.assertEqual(r_proto.status_code, 200)
+        self.assertEqual(r_proto.json()["count"], 2)
+
+        r_csv = self.client.get("/api/alerts/export.csv?threats_only=true")
+        self.assertEqual(r_csv.status_code, 200)
+        self.assertIn("text/csv", r_csv.headers["content-type"])
+        self.assertIn("decision_id,timestamp,severity", r_csv.text)
+        self.assertIn("185.220.101.44", r_csv.text)
+
+        # 7. Splunk-style SPL Search & Time Window
+        r_spl = self.client.get("/api/spl/search", params={"q": "index=nidps verdict!=BENIGN proto=TCP", "window": 3600})
+        self.assertEqual(r_spl.status_code, 200)
+        spl_data = r_spl.json()
+        self.assertEqual(spl_data["mode"], "events")
+        self.assertEqual(spl_data["total_matched"], 1)
+        self.assertTrue(len(spl_data["fields"]) >= 5)
+
+        r_spl_stats = self.client.get(
+            "/api/spl/search",
+            params={"q": "index=nidps verdict!=BENIGN | stats count max(risk_score) by src_ip"},
+        )
+        self.assertEqual(r_spl_stats.status_code, 200)
+        stats_data = r_spl_stats.json()
+        self.assertEqual(stats_data["mode"], "stats")
+        self.assertEqual(stats_data["stats_rows"][0]["src_ip"], "185.220.101.44")
+        self.assertEqual(stats_data["stats_rows"][0]["count"], 1)
+
+        r_spl_top = self.client.get("/api/spl/search", params={"q": "index=nidps verdict!=BENIGN | top dst_port"})
+        self.assertEqual(r_spl_top.status_code, 200)
+        self.assertEqual(r_spl_top.json()["mode"], "stats")
+
+        r_spl_safe = self.client.get("/api/spl/search", params={"q": "unknown_col=1; DROP TABLE decisions;"})
+        self.assertEqual(r_spl_safe.status_code, 200)
+        self.assertEqual(r_spl_safe.json()["total_matched"], 0)
+
+        self.assertEqual(self.client.get("/api/kpis?window=3600").status_code, 200)
+        self.assertEqual(self.client.get("/api/analytics?window=3600").status_code, 200)
 
     def test_live_eve_tailer_reads_new_lines(self):
         eve_file = Path(self.tmpdir.name) / "live_eve.json"

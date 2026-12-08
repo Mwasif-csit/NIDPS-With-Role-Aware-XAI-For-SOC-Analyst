@@ -6,6 +6,8 @@ from __future__ import annotations
 import argparse
 import asyncio
 from contextlib import asynccontextmanager
+import csv
+import io
 import json
 import secrets
 import sys
@@ -172,7 +174,7 @@ def create_app(
                         )
                         last_tailer_error = error_message
                 try:
-                    await asyncio.wait_for(stop_flag.wait(), timeout=0.05)
+                    await asyncio.wait_for(stop_flag.wait(), timeout=0.01)
                 except asyncio.TimeoutError:
                     continue
 
@@ -358,25 +360,38 @@ def create_app(
 
     @app.get("/", include_in_schema=False)
     async def index() -> FileResponse:
-        return FileResponse(str(STATIC_DIR / "index.html"))
+        return FileResponse(str(STATIC_DIR / "index.html"), headers={"Cache-Control": "no-store"})
 
     @app.get("/api/health")
     async def api_health() -> Dict[str, Any]:
         return orch.system_health()
 
     @app.get("/api/kpis")
-    async def api_kpis() -> Dict[str, Any]:
-        return orch.store.summary_kpis()
+    async def api_kpis(
+        window: Optional[int] = Query(default=None, ge=60, le=2592000),
+    ) -> Dict[str, Any]:
+        return orch.store.summary_kpis(since_seconds=window)
 
     @app.get("/api/analytics")
-    async def api_analytics() -> Dict[str, Any]:
-        return orch.store.analytics_summary()
+    async def api_analytics(
+        window: Optional[int] = Query(default=None, ge=60, le=2592000),
+    ) -> Dict[str, Any]:
+        return orch.store.analytics_summary(since_seconds=window)
+
+    @app.get("/api/spl/search")
+    async def api_spl_search(
+        q: str = Query(default="", max_length=500),
+        window: Optional[int] = Query(default=None, ge=60, le=2592000),
+        limit: int = Query(default=150, ge=1, le=500),
+    ) -> Dict[str, Any]:
+        return orch.store.run_spl_query(q, since_seconds=window, limit=limit)
 
     @app.get("/api/alerts")
     async def api_list_alerts(
         limit: int = Query(default=100, ge=1, le=500),
         severity: Optional[str] = Query(default=None),
         verdict: Optional[str] = Query(default=None),
+        proto: Optional[str] = Query(default=None),
         search: Optional[str] = Query(default=None),
         threats_only: bool = Query(default=False),
     ) -> Dict[str, Any]:
@@ -384,10 +399,67 @@ def create_app(
             limit=limit,
             severity=severity,
             verdict=verdict,
+            proto=proto,
             search=search,
             threats_only=threats_only,
         )
         return {"items": items, "count": len(items)}
+
+    @app.get("/api/alerts/export.csv")
+    async def api_export_alerts_csv(
+        limit: int = Query(default=500, ge=1, le=2000),
+        severity: Optional[str] = Query(default=None),
+        verdict: Optional[str] = Query(default=None),
+        proto: Optional[str] = Query(default=None),
+        search: Optional[str] = Query(default=None),
+        threats_only: bool = Query(default=False),
+    ) -> Response:
+        items = orch.store.list_decisions(
+            limit=limit,
+            severity=severity,
+            verdict=verdict,
+            proto=proto,
+            search=search,
+            threats_only=threats_only,
+        )
+        buf = io.StringIO()
+        writer = csv.writer(buf)
+        writer.writerow([
+            "decision_id",
+            "timestamp",
+            "severity",
+            "final_verdict",
+            "canonical_attack_class",
+            "src_ip",
+            "src_port",
+            "dst_ip",
+            "dst_port",
+            "proto",
+            "risk_score",
+            "occurrence_count",
+            "recommended_action",
+        ])
+        for item in items:
+            writer.writerow([
+                item.get("decision_id", ""),
+                item.get("timestamp", ""),
+                item.get("severity", ""),
+                item.get("final_verdict", ""),
+                item.get("canonical_attack_class", ""),
+                item.get("src_ip", ""),
+                item.get("src_port", ""),
+                item.get("dst_ip", ""),
+                item.get("dst_port", ""),
+                item.get("proto", ""),
+                item.get("risk_score", 0.0),
+                item.get("occurrence_count", 1),
+                item.get("recommended_action", ""),
+            ])
+        return Response(
+            content=buf.getvalue(),
+            media_type="text/csv",
+            headers={"Content-Disposition": 'attachment; filename="defense_guard_alerts.csv"'},
+        )
 
     @app.get("/api/alerts/{decision_id}")
     async def api_alert_detail(
