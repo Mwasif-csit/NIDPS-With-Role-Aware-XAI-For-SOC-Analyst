@@ -1,3 +1,8 @@
+# Production secrets (only the .example template is tracked)
+deploy/windows/production.env
+*.env
+!*.env.example
+
 # Virtual environments & Python caches
 .venv/
 __pycache__/
