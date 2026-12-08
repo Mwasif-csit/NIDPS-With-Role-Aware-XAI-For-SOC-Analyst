@@ -1,4 +1,5 @@
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -14,6 +15,7 @@ from suricata_layer import (
     SuricataEngine,
     eve_flow_to_ml_dict,
     extract_suricata_alert,
+    find_suricata_binary,
     parse_eve_line,
     parse_tcp_flags,
 )
@@ -25,6 +27,7 @@ class TestSuricataLayer(unittest.TestCase):
         cls.engine = SuricataEngine()
         cls.pipeline = NIDPSPipeline()
 
+    @unittest.skipUnless(os.name == "nt" and find_suricata_binary() is not None, "Requires Windows Suricata installation")
     def test_capabilities_and_config_validation(self):
         caps = self.engine.capabilities
         self.assertTrue(caps.version.startswith("8."))
@@ -32,6 +35,7 @@ class TestSuricataLayer(unittest.TestCase):
         ok, output = self.engine.validate_config()
         self.assertTrue(ok, msg=f"suricata -T failed:\n{output}")
 
+    @unittest.skipUnless(os.name == "nt" and find_suricata_binary() is not None, "Requires Windows Suricata installation")
     def test_windows_adapter_discovery_and_resolve(self):
         adapters = self.engine.list_interfaces()
         self.assertGreater(len(adapters), 0)
@@ -45,6 +49,7 @@ class TestSuricataLayer(unittest.TestCase):
         resolved_first = self.engine.resolve_interface(first["name"])
         self.assertEqual(resolved_first, first["npcap_device"])
 
+    @unittest.skipUnless(os.name == "nt" and find_suricata_binary() is not None, "Requires Windows Suricata installation")
     def test_build_command_guards(self):
         cmd = self.engine.build_command(mode="ids", interface="auto")
         self.assertIn("-i", cmd)

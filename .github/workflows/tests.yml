@@ -18,10 +18,11 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r nidps_pipeline/requirements.txt pytest
       - name: Run unit tests
-        working-directory: nidps_pipeline
+        env:
+          PYTHONPATH: .
         # test_pipeline.py and test_data_extractor.py need the gitignored
         # 69M-flow dataset, so they run locally only.
         run: >
-          python -m pytest tests -q
-          --ignore=tests/test_pipeline.py
-          --ignore=tests/test_data_extractor.py
+          python -m pytest nidps_pipeline/tests -q
+          --ignore=nidps_pipeline/tests/test_pipeline.py
+          --ignore=nidps_pipeline/tests/test_data_extractor.py
