@@ -1,0 +1,111 @@
+%YAML 1.1
+---
+
+suricata-version: "8.0"
+
+vars:
+  address-groups:
+    HOME_NET: "[192.168.0.0/16,10.0.0.0/8,172.16.0.0/12]"
+    EXTERNAL_NET: "!$HOME_NET"
+
+    HTTP_SERVERS: "$HOME_NET"
+    SMTP_SERVERS: "$HOME_NET"
+    SQL_SERVERS: "$HOME_NET"
+    DNS_SERVERS: "$HOME_NET"
+    TELNET_SERVERS: "$HOME_NET"
+    AIM_SERVERS: "$EXTERNAL_NET"
+    DC_SERVERS: "$HOME_NET"
+    DNP3_SERVER: "$HOME_NET"
+    DNP3_CLIENT: "$HOME_NET"
+    MODBUS_CLIENT: "$HOME_NET"
+    MODBUS_SERVER: "$HOME_NET"
+    ENIP_CLIENT: "$HOME_NET"
+    ENIP_SERVER: "$HOME_NET"
+
+  port-groups:
+    HTTP_PORTS: "80"
+    SHELLCODE_PORTS: "!80"
+    ORACLE_PORTS: 1521
+    SSH_PORTS: 22
+    DNP3_PORTS: 20000
+    MODBUS_PORTS: 502
+    FILE_DATA_PORTS: "[$HTTP_PORTS,110,143]"
+    FTP_PORTS: 21
+    GENEVE_PORTS: 6081
+    VXLAN_PORTS: 4789
+    TEREDO_PORTS: 3544
+    SIP_PORTS: "[5060, 5061]"
+
+default-log-dir: "e:\\ML Based NIDPS\\NIDPS 1\\NIDPS 1\\nidps_pipeline\\suricata\\logs"
+
+pcap:
+  - interface: default
+    buffer-size: 32mb
+    checksum-checks: no
+
+stats:
+  enabled: no
+
+outputs:
+  - fast:
+      enabled: yes
+      filename: fast.log
+      append: yes
+
+  - eve-log:
+      enabled: yes
+      filetype: regular
+      filename: eve.json
+      metadata: yes
+      community-id: true
+      community-id-seed: 0
+      types:
+        - alert:
+            metadata: yes
+            tagged-packets: yes
+        - drop:
+            alerts: yes
+        - flow
+
+flow-timeouts:
+  default:
+    new: 15
+    established: 60
+    closed: 5
+    bypassed: 30
+    emergency-new: 5
+    emergency-established: 20
+    emergency-closed: 2
+    emergency-bypassed: 10
+  tcp:
+    new: 15
+    established: 60
+    closed: 5
+    bypassed: 30
+    emergency-new: 5
+    emergency-established: 20
+    emergency-closed: 2
+    emergency-bypassed: 10
+  udp:
+    new: 15
+    established: 30
+    bypassed: 30
+    emergency-new: 5
+    emergency-established: 10
+    emergency-bypassed: 10
+  icmp:
+    new: 10
+    established: 15
+    bypassed: 15
+    emergency-new: 5
+    emergency-established: 10
+    emergency-bypassed: 10
+
+default-rule-path: "e:\\ML Based NIDPS\\NIDPS 1\\NIDPS 1\\nidps_pipeline\\suricata\\rules"
+
+rule-files:
+  - emerging-nidps.rules
+  - ml_dynamic.rules
+
+classification-file: "C:\\Program Files\\Suricata\\classification.config"
+reference-config-file: "C:\\Program Files\\Suricata\\reference.config"

@@ -16,3 +16,8 @@ nidps_pipeline/data/
 !nidps_pipeline/reports/NIDPS_FYP_Master_Report.pdf
 !nidps_pipeline/reports/NIDPS_FYP_Codebase_Defense_Guide.pdf
 !APEX_IDS2026_Dataset_Analysis_Report.pdf
+
+# Suricata runtime logs & filtered ET rules copy
+nidps_pipeline/suricata/logs/
+nidps_pipeline/suricata/rules/emerging-nidps.rules
+nidps_pipeline/soc_dashboard/data/*.db*

@@ -23,8 +23,22 @@ DATA_DIR = PIPELINE_DIR / "data"
 MODELS_DIR = PIPELINE_DIR / "models"
 REPORTS_DIR = PIPELINE_DIR / "reports"
 FIGURES_DIR = REPORTS_DIR / "figures"
+SURICATA_DIR = PIPELINE_DIR / "suricata"
+INGESTION_DIR = PIPELINE_DIR / "ingestion"
+INFERENCE_DIR = PIPELINE_DIR / "inference"
+FUSION_DIR = PIPELINE_DIR / "fusion"
+XAI_DIR = PIPELINE_DIR / "xai"
+SOC_DASHBOARD_DIR = PIPELINE_DIR / "soc_dashboard"
+SURICATA_CONFIG_PATH = SURICATA_DIR / "suricata_nidps.yaml"
+SURICATA_RULES_DIR = SURICATA_DIR / "rules"
+SURICATA_DYNAMIC_RULES_PATH = SURICATA_RULES_DIR / "ml_dynamic.rules"
+SURICATA_LOG_DIR = SURICATA_DIR / "logs"
+SURICATA_EVE_PATH = SURICATA_LOG_DIR / "eve.json"
+SURICATA_ML_SID_MIN = 9001000
+SURICATA_ML_SID_MAX = 9001099
+ENCRYPTED_PORTS = frozenset({22, 443, 465, 587, 636, 853, 989, 990, 992, 993, 995, 8443})
 
-for _folder in (DATA_DIR, MODELS_DIR, REPORTS_DIR, FIGURES_DIR):
+for _folder in (DATA_DIR, MODELS_DIR, REPORTS_DIR, FIGURES_DIR, SURICATA_DIR, SURICATA_RULES_DIR, SURICATA_LOG_DIR):
     _folder.mkdir(parents=True, exist_ok=True)
 
 # ==============================================================================

@@ -1,0 +1,122 @@
+\begin{table}[t]
+\centering
+\caption{Strict Temporal Split of the APEX-IDS 2026 Corpus (No Random Leakage)}
+\label{tab:temporal_split}
+\begin{tabular}{lrrrr}
+\toprule
+Split & Flows (Weighted) & Share & Benign / Attack Scope & Role \\
+\midrule
+Train & 50,067,321 & 72.45\% & Full Binary + IsoForest Benign & Model Fitting \\
+Validation & 10,594,247 & 15.33\% & Full Binary + Multiclass Cal. & Thresholding \\
+Test (Future) & 8,445,450 & 12.22\% & 3,490,464 Benign / 4,954,986 Attack & Final Evaluation \\
+\midrule
+Total Corpus & 69,107,018 & 100.00\% & Strict Temporal Ordering & Reproducible \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Overall Detection Performance on 8,445,450 Unseen Future Test Flows}
+\label{tab:overall_detection}
+\begin{tabular}{lrrrrrr}
+\toprule
+Model / Stage & Acc. & Prec. & Recall & F1 & ROC-AUC & FPR \\
+\midrule
+Model 1A (Binary LGBM) & 99.73\% & 99.79\% & 99.76\% & 0.9977 & 0.9999 & 0.30\% \\
+Model 2 (IsoForest, Baseline) & 96.03\% & 95.84\% & 97.46\% & 0.9664 & 0.9848 & 6.00\% \\
+Model 2 (IsoForest, 6D Subspace) & 99.24\% & 99.57\% & 99.14\% & 0.9935 & 0.9981 & 0.61\% \\
+Model 2 (P99.5 High-Precision) & 99.18\% & 99.61\% & 98.99\% & 0.9930 & 0.9981 & 0.56\% \\
+Hybrid ML Fusion (LGBM + Iso) & 99.72\% & 99.76\% & 99.76\% & 0.9976 & --- & 0.34\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Model 1B Operational 4-Class Attack Classification (4,954,597 Attack Flows)}
+\label{tab:multiclass_per_class}
+\begin{tabular}{lrrrrr}
+\toprule
+Attack Class & Support & Precision & Recall & F1 & PR-AUC \\
+\midrule
+Reconnaissance & 4,677,914 & 99.31\% & 99.46\% & 0.9938 & 0.9988 \\
+Brute-Force & 77,231 & 99.80\% & 77.51\% & 0.8726 & 0.8079 \\
+Web-Attack & 140,969 & 83.65\% & 90.77\% & 0.8707 & 0.9385 \\
+Service-Probe & 58,483 & 99.60\% & 96.74\% & 0.9815 & 0.9714 \\
+\midrule
+Macro Average & 4,954,597 & 95.59\% & 91.12\% & 0.9296 & 0.9292 \\
+Weighted Average & 4,954,597 & --- & 98.84\% & 0.9883 & --- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Feature \& Architecture Ablation Study on Future Test Split (Binary rows report benign FPR; 4-class attack rows report One-vs-Rest weighted attack-class FPR; Model 1B macro-FPR is 3.05\%)}
+\label{tab:ablation}
+\begin{tabular}{lrrrr}
+\toprule
+Configuration & Features & Accuracy & Macro-F1 / F1 & FPR / OvR W-FPR \\
+\midrule
+Port-Free Behavioral Binary & 28 & 99.62\% & 0.9968 & 0.34\% \\
+Full Operational Binary (Model 1A) & 33 & 99.73\% & 0.9977 & 0.30\% \\
+Port-Free Behavioral Multiclass (6-cls) & 28 & 95.26\% & 0.5129 & --- \\
+No-60s-Window Multiclass (4-cls) & 41 & 96.84\% & 0.7053 & 33.84\% \\
+Full Operational Multiclass (Model 1B) & 45 & 98.84\% & 0.9296 & 11.03\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Security, Anti-Memorization, $\pm 15\%$ Jitter, and Zero-Day Proxy Audit}
+\label{tab:security_audit}
+\begin{tabular}{lrr}
+\toprule
+Audit Dimension & Primary Metric & Result \\
+\midrule
+Unseen-Signature Binary (661,217 flows) & Accuracy / F1 & 99.42\% / 0.9531 \\
+Unseen-Signature 4-Class (4,623,782 flows) & Accuracy / Macro-F1 & 98.48\% / 0.8948 \\
+Adversarial $\pm 15\%$ Feature Jitter (50k rows) & Stability / Noisy Acc. & 98.93\% / 98.72\% \\
+IsoForest Zero-Day Proxy ROC-AUC & Unseen Signature AUC & 0.9822 \\
+IsoForest Zero-Day Recall (Recon / Brute-Force) & Recall @ F1 Threshold & 99.33\% / 96.14\% \\
+IsoForest Zero-Day Recall (Web / Probe / Lat.) & Recall @ F1 Threshold & 93.90\% / 99.89\% / 100.00\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Real-Time 6-Layer Pipeline Latency ($n=60$ Flows) \& Batch Throughput}
+\label{tab:latency}
+\begin{tabular}{lrrrr}
+\toprule
+Pipeline Stage & Mean (ms) & p50 (ms) & p95 (ms) & p99 (ms) \\
+\midrule
+L1/L2 EVE Parse \& Feature Extract & 0.031 & 0.028 & 0.047 & 0.054 \\
+L3 ML Inference (No XAI) & 1.275 & 1.209 & 2.001 & 2.228 \\
+L4 Decision Fusion Engine & 0.037 & 0.029 & 0.052 & 0.154 \\
+L5 Inference + Role-Aware TreeSHAP & 1.297 & 1.185 & 1.927 & 2.377 \\
+\midrule
+Full 8.45M Test Batch Throughput & \multicolumn{4}{r}{145,178.3 flows/s (58.17 s total)} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Hybrid Suricata + ML Decision Fusion Conflict-Resolution Matrix}
+\label{tab:fusion_matrix}
+\begin{tabular}{llllll}
+\toprule
+Scenario & Suricata & ML Verdict & Final Verdict & Severity & Action \\
+\midrule
+Suricata Alert + ML Known Attack & ALERT & KNOWN\_ATTACK & DUAL\_CONFIRMED\_ATTACK & CRITICAL & RECOMMEND\_IPS\_DROP \\
+Suricata Clean + ML Known Attack & CLEAN & KNOWN\_ATTACK & ML\_EVASION\_ATTACK & HIGH & RECOMMEND\_IDS\_ALERT\_RATE\_LIMIT \\
+Suricata Alert + ML Benign & ALERT & BENIGN & PAYLOAD\_SIGNATURE\_ALERT & HIGH & ESCALATE\_TIER2\_TRIAGE \\
+Suricata Clean + ML Behavioral Anomaly & CLEAN & BEHAVIORAL\_ANOMALY & ZERO\_DAY\_SUSPECT & MEDIUM & REVIEW\_BEHAVIORAL\_ANOMALY \\
+Suricata Clean + ML Benign & CLEAN & BENIGN & BENIGN & INFO & ALLOW \\
+\bottomrule
+\end{tabular}
+\end{table}
